@@ -1,10 +1,8 @@
 package com.repayment.domain.repayment.service;
 
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
-import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.global.exception.CollectionRejectedException;
-import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -56,16 +54,12 @@ public class CollectionRetryService {
         try {
             repaymentReflectionService.reflect(request);
         } catch (RuntimeException e) {
-            if (isDataError(e)) {
+            // 다른 곳에서 먼저 반영한 경우도 시도만 기록한다. 이미 상환 완료라 다음 대상에 잡히지 않는다.
+            if (collectionRequestService.isReflectionDataError(e)) {
                 collectionRequestService.stopRetry(request, e);
             } else {
                 collectionRequestService.recordRetryAttempt(request, now);
             }
         }
-    }
-
-    // 다른 곳에서 먼저 반영한 경우는 시도만 기록한다. 이미 상환 완료라 다음 대상에 잡히지 않는다.
-    private static boolean isDataError(RuntimeException e) {
-        return !TransientDatabaseErrors.matches(e) && !(e instanceof CollectionRequestNotCollectedException);
     }
 }

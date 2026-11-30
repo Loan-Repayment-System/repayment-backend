@@ -5,6 +5,7 @@ import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepayableAmountResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentEligibilityResponse;
 import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
+import com.repayment.domain.repayment.exception.RepaymentAmountLeftOverException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.mapper.CollectionRequestMapper;
 import com.repayment.global.code.CollectionRequestStatus;
@@ -18,6 +19,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -189,6 +191,43 @@ class CollectionRequestServiceTest {
                     .collectionRequestId(COLLECTION_REQUEST_ID)
                     .retryCount(retryCount)
                     .build();
+        }
+    }
+
+    @Nested
+    @DisplayName("상환 반영 실패가 데이터 오류인지 볼 때")
+    class 반영_데이터_오류_판단 {
+
+        @Test
+        @DisplayName("충당하고 1,000원이 남은 충당 잔여 예외면 데이터 오류다")
+        void 충당_잔여는_데이터_오류다() {
+            // when
+            boolean result = collectionRequestService.isReflectionDataError(
+                    new RepaymentAmountLeftOverException(LOAN_ACCOUNT_ID, new BigDecimal("1000")));
+
+            // then
+            assertThat(result).isTrue();
+        }
+
+        @Test
+        @DisplayName("잠금 획득 실패면 일시적 DB 오류라 데이터 오류가 아니다")
+        void 잠금_획득_실패는_데이터_오류가_아니다() {
+            // when
+            boolean result = collectionRequestService.isReflectionDataError(new CannotAcquireLockException("NOWAIT"));
+
+            // then
+            assertThat(result).isFalse();
+        }
+
+        @Test
+        @DisplayName("집금 완료 아님 예외면 다른 곳에서 먼저 반영한 것이라 데이터 오류가 아니다")
+        void 집금_완료_아님은_데이터_오류가_아니다() {
+            // when
+            boolean result = collectionRequestService.isReflectionDataError(
+                    new CollectionRequestNotCollectedException(COLLECTION_REQUEST_ID));
+
+            // then
+            assertThat(result).isFalse();
         }
     }
 

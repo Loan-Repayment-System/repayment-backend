@@ -7,7 +7,6 @@ import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepayableAmountResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentPendingResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
-import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.InsufficientBalanceException;
 import com.repayment.domain.repayment.exception.NothingToRepayException;
@@ -256,13 +255,14 @@ class RepaymentServiceTest {
         }
 
         @Test
-        @DisplayName("반영이 충당 잔여 예외로 실패하면 반영 중 예외를 던지고 재처리를 멈춘다")
+        @DisplayName("반영이 데이터 오류로 실패하면 반영 중 예외를 던지고 재처리를 멈춘다")
         void 데이터_오류면_재처리를_멈춘다() {
             // given
             givenRequestCreated();
             RepaymentAmountLeftOverException failed =
                     new RepaymentAmountLeftOverException(LOAN_ACCOUNT_ID, new BigDecimal("1000"));
             willThrow(failed).given(repaymentReflectionService).reflect(REQUEST);
+            given(collectionRequestService.isReflectionDataError(failed)).willReturn(true);
 
             // when
             Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));
@@ -273,27 +273,13 @@ class RepaymentServiceTest {
         }
 
         @Test
-        @DisplayName("반영이 잠금 획득 실패로 실패하면 반영 중 예외를 던지고, 재처리를 멈추지 않는다")
-        void 일시적_DB_오류면_재처리를_멈추지_않는다() {
+        @DisplayName("반영이 데이터 오류가 아닌 이유로 실패하면 반영 중 예외를 던지고, 재처리를 멈추지 않는다")
+        void 데이터_오류가_아니면_재처리를_멈추지_않는다() {
             // given
             givenRequestCreated();
-            willThrow(new CannotAcquireLockException("NOWAIT")).given(repaymentReflectionService).reflect(REQUEST);
-
-            // when
-            Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));
-
-            // then
-            assertThat(thrown).isInstanceOf(RepaymentReflectionPendingException.class);
-            then(collectionRequestService).should(never()).stopRetry(any(), any());
-        }
-
-        @Test
-        @DisplayName("다른 곳에서 먼저 반영해 집금 완료가 아니라고 실패하면 반영 중 예외를 던지고, 재처리를 멈추지 않는다")
-        void 이미_상환_완료면_재처리를_멈추지_않는다() {
-            // given
-            givenRequestCreated();
-            willThrow(new CollectionRequestNotCollectedException(COLLECTION_REQUEST_ID))
-                    .given(repaymentReflectionService).reflect(REQUEST);
+            CannotAcquireLockException failed = new CannotAcquireLockException("NOWAIT");
+            willThrow(failed).given(repaymentReflectionService).reflect(REQUEST);
+            given(collectionRequestService.isReflectionDataError(failed)).willReturn(false);
 
             // when
             Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));

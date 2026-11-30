@@ -7,12 +7,10 @@ import com.repayment.domain.loan.mapper.LoanAccountMapper;
 import com.repayment.domain.loan.mapper.LoanStatusJudgmentMapper;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
-import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.exception.CollectionRejectedException;
-import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Service;
@@ -73,21 +71,16 @@ public class RepaymentService {
     }
 
     // 돈은 이미 빠졌으므로 어떤 이유로 실패해도 반영 중으로 알린다.
-    // 일시적 DB 오류는 재처리 스케줄러가 다시 반영하고, 그 밖의 실패는 다시 해도 같으므로 재처리를 멈춘다.
+    // 데이터 오류가 아니면 집금 요청 저장 때 잡아 둔 다음 시도 시각에 재처리 스케줄러가 다시 반영한다.
     private void reflect(CollectionRequestResponse request) {
         try {
             repaymentReflectionService.reflect(request);
         } catch (RuntimeException e) {
-            if (isDataError(e)) {
+            if (collectionRequestService.isReflectionDataError(e)) {
                 collectionRequestService.stopRetry(request, e);
             }
             throw new RepaymentReflectionPendingException(request.getTransactionNo(), e);
         }
-    }
-
-    // 다른 곳에서 먼저 반영한 경우는 이미 상환 완료라 멈출 재처리가 없다.
-    private static boolean isDataError(RuntimeException e) {
-        return !TransientDatabaseErrors.matches(e) && !(e instanceof CollectionRequestNotCollectedException);
     }
 
     private RepaymentResultResponse readResult(Long loanAccountId, BigDecimal paidAmount, LocalDateTime paidAt,
