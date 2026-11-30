@@ -7,10 +7,12 @@ import com.repayment.domain.loan.mapper.LoanAccountMapper;
 import com.repayment.domain.loan.mapper.LoanStatusJudgmentMapper;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
+import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.exception.CollectionRejectedException;
+import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Service;
@@ -30,7 +32,7 @@ import java.time.temporal.ChronoUnit;
  * <ul>
  *   <li>거절 응답: 거절 상태로 바꾸고 거절 예외를 그대로 던진다.</li>
  *   <li>응답 없음: 요청 상태로 두고 결과 확인 중 예외를 던진다.</li>
- *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다.</li>
+ *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다. 데이터 오류면 재처리 대상에서도 뺀다.</li>
  * </ul>
  * 마지막에 상환을 모두 반영한 원금잔액·대출 상태·남은 갚을 금액을 읽어 돌려준다.
  */
@@ -71,12 +73,21 @@ public class RepaymentService {
     }
 
     // 돈은 이미 빠졌으므로 어떤 이유로 실패해도 반영 중으로 알린다.
+    // 일시적 DB 오류는 재처리 스케줄러가 다시 반영하고, 그 밖의 실패는 다시 해도 같으므로 재처리를 멈춘다.
     private void reflect(CollectionRequestResponse request) {
         try {
             repaymentReflectionService.reflect(request);
         } catch (RuntimeException e) {
+            if (isDataError(e)) {
+                collectionRequestService.stopRetry(request, e);
+            }
             throw new RepaymentReflectionPendingException(request.getTransactionNo(), e);
         }
+    }
+
+    // 다른 곳에서 먼저 반영한 경우는 이미 상환 완료라 멈출 재처리가 없다.
+    private static boolean isDataError(RuntimeException e) {
+        return !TransientDatabaseErrors.matches(e) && !(e instanceof CollectionRequestNotCollectedException);
     }
 
     private RepaymentResultResponse readResult(Long loanAccountId, BigDecimal paidAmount, LocalDateTime paidAt,

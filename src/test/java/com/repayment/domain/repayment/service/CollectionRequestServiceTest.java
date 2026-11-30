@@ -192,6 +192,28 @@ class CollectionRequestServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("재처리를 멈출 때")
+    class 재처리_멈춤 {
+
+        @Test
+        @DisplayName("집금 요청 1건의 재처리를 멈추면 그 요청의 시도 횟수를 상한으로 올린다")
+        void 시도_횟수를_상한으로_올린다() {
+            // given
+            CollectionRequestResponse request = CollectionRequestResponse.builder()
+                    .collectionRequestId(COLLECTION_REQUEST_ID)
+                    .sendDate(SEND_DATE)
+                    .telegramNo(7)
+                    .build();
+
+            // when
+            collectionRequestService.stopRetry(request, new IllegalStateException("반영 실패"));
+
+            // then
+            then(collectionRequestMapper).should().updateRetryCountToLimit(COLLECTION_REQUEST_ID);
+        }
+    }
+
     private void givenEligible() {
         given(repaymentEligibilityService.check(LOAN_ACCOUNT_ID, AMOUNT, SEND_DATE)).willReturn(
                 new RepaymentEligibilityResponse("999", "200-000-000001", LoanJudgmentStatus.NORMAL,

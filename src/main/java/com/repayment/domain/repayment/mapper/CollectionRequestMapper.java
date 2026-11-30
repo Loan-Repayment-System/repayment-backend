@@ -35,6 +35,11 @@ public interface CollectionRequestMapper {
                            @Param("nextRetryAt") LocalDateTime nextRetryAt);
 
     /**
+     * 시도 횟수를 상한으로 올려, 재처리 대상 조회가 더 가져오지 않게 한다.
+     */
+    int updateRetryCountToLimit(Long collectionRequestId);
+
+    /**
      * 상태가 from일 때만 to로 바꾼다. 이미 바뀐 행은 건드리지 않고 0을 돌려준다.
      */
     int updateCollectionRequestStatus(@Param("collectionRequestId") Long collectionRequestId,

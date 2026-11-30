@@ -101,6 +101,16 @@ public class CollectionRequestService {
         }
     }
 
+    /**
+     * 상환 반영이 다시 해도 같은 실패로 끝났으므로 재처리하지 않고, 사람이 확인하도록 에러 로그를 남긴다.
+     * 집금 완료 상태는 그대로 두어 그 대출의 새 상환은 계속 막는다.
+     */
+    public void stopRetry(CollectionRequestResponse request, RuntimeException cause) {
+        collectionRequestMapper.updateRetryCountToLimit(request.getCollectionRequestId());
+        log.error("상환 반영 데이터 오류로 재처리 중단 collectionRequestId={} transactionNo={}",
+                request.getCollectionRequestId(), request.getTransactionNo(), cause);
+    }
+
     private void rejectIfInProgress(Long loanAccountId) {
         if (collectionRequestMapper.existsInProgressByLoanAccountId(loanAccountId)) {
             throw new RepaymentInProgressException(loanAccountId);

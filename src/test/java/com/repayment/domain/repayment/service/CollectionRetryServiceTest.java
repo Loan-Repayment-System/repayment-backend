@@ -1,8 +1,10 @@
 package com.repayment.domain.repayment.service;
 
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
+import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.InsufficientBalanceException;
+import com.repayment.domain.repayment.exception.RepaymentAmountLeftOverException;
 import com.repayment.global.code.CollectionRequestStatus;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.DisplayName;
@@ -13,6 +15,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
@@ -70,10 +73,10 @@ class CollectionRetryServiceTest {
         }
 
         @Test
-        @DisplayName("집금에 성공하고 반영에 실패하면 집금 완료로 바꾸고 시도를 기록한다")
-        void 집금_성공_후_반영에_실패하면_시도를_기록한다() {
+        @DisplayName("집금에 성공하고 반영이 잠금 획득 실패로 실패하면 집금 완료로 바꾸고 시도를 기록하며, 재처리를 멈추지 않는다")
+        void 집금_성공_후_반영이_일시적_DB_오류로_실패하면_시도를_기록한다() {
             // given
-            willThrow(new IllegalStateException("반영 실패")).given(repaymentReflectionService).reflect(request);
+            willThrow(new CannotAcquireLockException("NOWAIT")).given(repaymentReflectionService).reflect(request);
 
             // when
             collectionRetryService.retry(request, NOW);
@@ -81,6 +84,7 @@ class CollectionRetryServiceTest {
             // then
             then(collectionRequestService).should().markCollected(COLLECTION_REQUEST_ID);
             then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should(never()).stopRetry(any(), any());
         }
 
         @Test
@@ -137,10 +141,10 @@ class CollectionRetryServiceTest {
         }
 
         @Test
-        @DisplayName("반영에 실패하면 집금은 보내지 않고 시도를 기록한다")
-        void 반영에_실패하면_시도를_기록한다() {
+        @DisplayName("반영이 잠금 획득 실패로 실패하면 집금은 보내지 않고 시도를 기록하며, 재처리를 멈추지 않는다")
+        void 반영이_일시적_DB_오류로_실패하면_시도를_기록한다() {
             // given
-            willThrow(new IllegalStateException("반영 실패")).given(repaymentReflectionService).reflect(request);
+            willThrow(new CannotAcquireLockException("NOWAIT")).given(repaymentReflectionService).reflect(request);
 
             // when
             collectionRetryService.retry(request, NOW);
@@ -148,6 +152,37 @@ class CollectionRetryServiceTest {
             // then
             then(collectionService).shouldHaveNoInteractions();
             then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should(never()).stopRetry(any(), any());
+        }
+
+        @Test
+        @DisplayName("반영이 충당 잔여 예외로 실패하면 재처리를 멈추고 시도를 기록하지 않는다")
+        void 반영이_데이터_오류로_실패하면_재처리를_멈춘다() {
+            // given
+            RepaymentAmountLeftOverException failed = new RepaymentAmountLeftOverException(10L, new BigDecimal("1000"));
+            willThrow(failed).given(repaymentReflectionService).reflect(request);
+
+            // when
+            collectionRetryService.retry(request, NOW);
+
+            // then
+            then(collectionRequestService).should().stopRetry(request, failed);
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
+        }
+
+        @Test
+        @DisplayName("다른 곳에서 먼저 반영해 집금 완료가 아니라고 실패하면 시도를 기록하고, 재처리를 멈추지 않는다")
+        void 이미_상환_완료면_시도를_기록한다() {
+            // given
+            willThrow(new CollectionRequestNotCollectedException(COLLECTION_REQUEST_ID))
+                    .given(repaymentReflectionService).reflect(request);
+
+            // when
+            collectionRetryService.retry(request, NOW);
+
+            // then
+            then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should(never()).stopRetry(any(), any());
         }
     }
 
