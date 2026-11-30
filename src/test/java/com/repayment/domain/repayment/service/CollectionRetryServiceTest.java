@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
@@ -70,10 +71,12 @@ class CollectionRetryServiceTest {
         }
 
         @Test
-        @DisplayName("집금에 성공하고 반영에 실패하면 집금 완료로 바꾸고 시도를 기록한다")
-        void 집금_성공_후_반영에_실패하면_시도를_기록한다() {
+        @DisplayName("집금에 성공하고 반영이 데이터 오류가 아닌 이유로 실패하면 집금 완료로 바꾸고 시도를 기록하며, 재처리를 멈추지 않는다")
+        void 집금_성공_후_반영이_데이터_오류가_아닌_이유로_실패하면_시도를_기록한다() {
             // given
-            willThrow(new IllegalStateException("반영 실패")).given(repaymentReflectionService).reflect(request);
+            IllegalStateException failed = new IllegalStateException("반영 실패");
+            willThrow(failed).given(repaymentReflectionService).reflect(request);
+            given(collectionRequestService.isReflectionDataError(failed)).willReturn(false);
 
             // when
             collectionRetryService.retry(request, NOW);
@@ -81,6 +84,7 @@ class CollectionRetryServiceTest {
             // then
             then(collectionRequestService).should().markCollected(COLLECTION_REQUEST_ID);
             then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should(never()).stopRetry(any(), any());
         }
 
         @Test
@@ -137,10 +141,12 @@ class CollectionRetryServiceTest {
         }
 
         @Test
-        @DisplayName("반영에 실패하면 집금은 보내지 않고 시도를 기록한다")
-        void 반영에_실패하면_시도를_기록한다() {
+        @DisplayName("반영이 데이터 오류가 아닌 이유로 실패하면 집금은 보내지 않고 시도를 기록하며, 재처리를 멈추지 않는다")
+        void 반영이_데이터_오류가_아닌_이유로_실패하면_시도를_기록한다() {
             // given
-            willThrow(new IllegalStateException("반영 실패")).given(repaymentReflectionService).reflect(request);
+            IllegalStateException failed = new IllegalStateException("반영 실패");
+            willThrow(failed).given(repaymentReflectionService).reflect(request);
+            given(collectionRequestService.isReflectionDataError(failed)).willReturn(false);
 
             // when
             collectionRetryService.retry(request, NOW);
@@ -148,6 +154,23 @@ class CollectionRetryServiceTest {
             // then
             then(collectionService).shouldHaveNoInteractions();
             then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should(never()).stopRetry(any(), any());
+        }
+
+        @Test
+        @DisplayName("반영이 데이터 오류로 실패하면 재처리를 멈추고 시도를 기록하지 않는다")
+        void 반영이_데이터_오류로_실패하면_재처리를_멈춘다() {
+            // given
+            IllegalStateException failed = new IllegalStateException("반영 실패");
+            willThrow(failed).given(repaymentReflectionService).reflect(request);
+            given(collectionRequestService.isReflectionDataError(failed)).willReturn(true);
+
+            // when
+            collectionRetryService.retry(request, NOW);
+
+            // then
+            then(collectionRequestService).should().stopRetry(request, failed);
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
         }
     }
 

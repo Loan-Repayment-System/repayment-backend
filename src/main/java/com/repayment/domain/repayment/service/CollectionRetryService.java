@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
  *   <li>집금 완료 상태: 돈은 이미 빠졌으므로 집금은 보내지 않고 상환 반영만 다시 한다.</li>
  * </ul>
  * 응답이 없거나 반영에 실패하면 상태는 그대로 두고 시도를 기록해, 다음 시도 시각에 다시 처리되게 한다.
+ * 반영이 일시적 DB 오류가 아닌 데이터 오류로 실패하면 다시 해도 같으므로 재처리를 멈춘다.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,12 +50,16 @@ public class CollectionRetryService {
         reflect(request, now);
     }
 
-    // 다른 곳에서 먼저 반영해 실패한 경우도 시도만 기록한다. 이미 상환 완료라 다음 대상에 잡히지 않는다.
     private void reflect(CollectionRequestResponse request, LocalDateTime now) {
         try {
             repaymentReflectionService.reflect(request);
         } catch (RuntimeException e) {
-            collectionRequestService.recordRetryAttempt(request, now);
+            // 다른 곳에서 먼저 반영한 경우도 시도만 기록한다. 이미 상환 완료라 다음 대상에 잡히지 않는다.
+            if (collectionRequestService.isReflectionDataError(e)) {
+                collectionRequestService.stopRetry(request, e);
+            } else {
+                collectionRequestService.recordRetryAttempt(request, now);
+            }
         }
     }
 }

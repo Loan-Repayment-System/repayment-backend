@@ -57,6 +57,14 @@
         WHERE collection_request_id = #{collectionRequestId}
     </update>
 
+    <update id="updateRetryCountToLimit">
+        <bind name="maxRetryCount"
+              value="@com.repayment.domain.repayment.service.CollectionRequestService@MAX_RETRY_COUNT"/>
+        UPDATE collection_request
+        SET retry_count = #{maxRetryCount}
+        WHERE collection_request_id = #{collectionRequestId}
+    </update>
+
     <update id="updateCollectionRequestStatus">
         UPDATE collection_request
         SET collection_request_status_id = #{to}

@@ -367,6 +367,29 @@ class CollectionRequestMapperIntegrationTest {
         }
     }
 
+    @Nested
+    @DisplayName("재처리를 멈출 때")
+    class 재처리_멈춤 {
+
+        @Test
+        @DisplayName("시도 2회이고 다음 시도 시각이 된 집금 완료 1건의 시도 횟수를 상한으로 올리면 시도 횟수 5가 되고 재요청 대상에서 빠진다")
+        void 시도_횟수를_상한으로_올려_대상에서_뺀다() {
+            // given
+            Long id = insertWithNextRetryAt(1, CollectionRequestStatus.COLLECTED, NEXT_RETRY_AT);
+            setRetryCount(id, 2);
+
+            // when
+            int updated = collectionRequestMapper.updateRetryCountToLimit(id);
+
+            // then
+            assertThat(updated).isEqualTo(1);
+            Integer retryCount = jdbcTemplate.queryForObject(
+                    "SELECT retry_count FROM collection_request WHERE collection_request_id = ?", Integer.class, id);
+            assertThat(retryCount).isEqualTo(5);
+            assertThat(collectionRequestMapper.findRetryTargets(NEXT_RETRY_AT)).isEmpty();
+        }
+    }
+
     private void setRetryCount(Long collectionRequestId, int retryCount) {
         jdbcTemplate.update("UPDATE collection_request SET retry_count = ? WHERE collection_request_id = ?",
                 retryCount, collectionRequestId);

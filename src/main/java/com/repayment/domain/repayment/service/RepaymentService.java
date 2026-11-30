@@ -30,7 +30,7 @@ import java.time.temporal.ChronoUnit;
  * <ul>
  *   <li>거절 응답: 거절 상태로 바꾸고 거절 예외를 그대로 던진다.</li>
  *   <li>응답 없음: 요청 상태로 두고 결과 확인 중 예외를 던진다.</li>
- *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다.</li>
+ *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다. 데이터 오류면 재처리 대상에서도 뺀다.</li>
  * </ul>
  * 마지막에 상환을 모두 반영한 원금잔액·대출 상태·남은 갚을 금액을 읽어 돌려준다.
  */
@@ -71,10 +71,14 @@ public class RepaymentService {
     }
 
     // 돈은 이미 빠졌으므로 어떤 이유로 실패해도 반영 중으로 알린다.
+    // 데이터 오류가 아니면 집금 요청 저장 때 잡아 둔 다음 시도 시각에 재처리 스케줄러가 다시 반영한다.
     private void reflect(CollectionRequestResponse request) {
         try {
             repaymentReflectionService.reflect(request);
         } catch (RuntimeException e) {
+            if (collectionRequestService.isReflectionDataError(e)) {
+                collectionRequestService.stopRetry(request, e);
+            }
             throw new RepaymentReflectionPendingException(request.getTransactionNo(), e);
         }
     }
