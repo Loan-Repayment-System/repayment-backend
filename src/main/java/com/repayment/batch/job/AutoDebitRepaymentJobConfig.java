@@ -1,13 +1,18 @@
 package com.repayment.batch.job;
 
-import com.repayment.batch.listener.AutoDebitRepaymentSkipListener;
+import com.repayment.batch.listener.AutoDebitRepaymentFailureListener;
 import com.repayment.batch.processor.AutoDebitRepaymentProcessor;
 import com.repayment.batch.writer.AutoDebitRepaymentWriter;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.global.exception.DataInconsistencyException;
 import com.repayment.global.util.TransientDatabaseErrors;
+import org.springframework.batch.core.ItemProcessListener;
+import org.springframework.batch.core.ItemReadListener;
+import org.springframework.batch.core.ItemWriteListener;
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.SkipListener;
 import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecutionListener;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.FaultTolerantStepBuilder;
@@ -52,7 +57,7 @@ public class AutoDebitRepaymentJobConfig {
                                        JdbcPagingItemReader<Long> autoDebitRepaymentTargetReader,
                                        AutoDebitRepaymentProcessor autoDebitRepaymentProcessor,
                                        AutoDebitRepaymentWriter autoDebitRepaymentWriter,
-                                       AutoDebitRepaymentSkipListener autoDebitRepaymentSkipListener) {
+                                       AutoDebitRepaymentFailureListener autoDebitRepaymentFailureListener) {
         ExponentialBackOffPolicy backOffPolicy = new ExponentialBackOffPolicy();
         backOffPolicy.setInitialInterval(INITIAL_BACKOFF_MILLIS);
         backOffPolicy.setMultiplier(BACKOFF_MULTIPLIER);
@@ -71,7 +76,11 @@ public class AutoDebitRepaymentJobConfig {
                 .backOffPolicy(backOffPolicy)
                 .skip(DataInconsistencyException.class)
                 .skipLimit(SKIP_LIMIT)
-                .listener(autoDebitRepaymentSkipListener)
+                .listener((SkipListener<Long, AutoDebitTargetResponse>) autoDebitRepaymentFailureListener)
+                .listener((StepExecutionListener) autoDebitRepaymentFailureListener)
+                .listener((ItemReadListener<Long>) autoDebitRepaymentFailureListener)
+                .listener((ItemProcessListener<Long, AutoDebitTargetResponse>) autoDebitRepaymentFailureListener)
+                .listener((ItemWriteListener<AutoDebitTargetResponse>) autoDebitRepaymentFailureListener)
                 .build();
     }
 }

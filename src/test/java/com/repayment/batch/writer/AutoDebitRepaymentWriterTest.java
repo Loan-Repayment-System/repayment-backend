@@ -1,14 +1,18 @@
 package com.repayment.batch.writer;
 
+import com.repayment.domain.acceleration.exception.LoanAccelerationNotFoundException;
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
+import com.repayment.domain.repayment.exception.CollectionFailedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.InsufficientBalanceException;
 import com.repayment.domain.repayment.exception.RepaymentExceedsRepayableAmountException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.domain.repayment.service.RepaymentService;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +32,7 @@ import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -48,11 +53,14 @@ class AutoDebitRepaymentWriterTest {
     @Mock
     private RepaymentService repaymentService;
 
+    @Mock
+    private ProcessingFailureService processingFailureService;
+
     private AutoDebitRepaymentWriter writer;
 
     @BeforeEach
     void setUp() {
-        writer = new AutoDebitRepaymentWriter(repaymentService, PENDING_COLLECTION_LIMIT);
+        writer = new AutoDebitRepaymentWriter(repaymentService, processingFailureService, PENDING_COLLECTION_LIMIT);
     }
 
     @Test
@@ -75,9 +83,10 @@ class AutoDebitRepaymentWriterTest {
 
     // 요구사항 9: 한 대출이 실패해도 나머지 대출은 계속 처리한다
     @Test
-    @DisplayName("대출 1, 2, 3 중 2가 잔액 부족으로 거절되어도 3까지 상환하고 예외를 던지지 않는다")
+    @DisplayName("대출 1, 2, 3 중 2가 잔액 부족으로 거절되어도 3까지 상환하고 예외를 던지지 않으며, 고객이 해결할 거절이라 처리 실패는 기록하지 않는다")
     void 한_대출이_실패해도_다음_대출을_상환한다() {
         // given
+        givenOtherLoansRepaid();
         given(repaymentService.repay(2L, AMOUNT_2, RepaymentChannel.AUTO))
                 .willThrow(new InsufficientBalanceException(LocalDate.of(2026, 10, 17), 1));
         Chunk<AutoDebitTargetResponse> targets = Chunk.of(
@@ -91,6 +100,66 @@ class AutoDebitRepaymentWriterTest {
         // then
         assertThat(thrown).isNull();
         then(repaymentService).should().repay(3L, AMOUNT_3, RepaymentChannel.AUTO);
+        then(processingFailureService).shouldHaveNoInteractions();
+    }
+
+    @Nested
+    @DisplayName("담당자가 확인해야 할 이유로 실패할 때")
+    class 처리_실패_기록 {
+
+        @Test
+        @DisplayName("대출 1이 업체번호 오류 같은 그 밖의 거절이면 집금 거절·그 건만 건너뜀으로 기록하고 대출 2를 상환한다")
+        void 그_밖의_거절은_집금_거절로_기록한다() {
+            // given
+            givenOtherLoansRepaid();
+            CollectionFailedException rejected = new CollectionFailedException(LocalDate.of(2026, 10, 17), 1, "A001");
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO)).willThrow(rejected);
+
+            // when
+            writer.write(twoTargets());
+
+            // then
+            then(processingFailureService).should().recordLoanSkipped(FailureType.COLLECTION_REJECTED, 1L, rejected);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 기한이익상실 기록 없음 같은 대출 데이터 불일치면 상환 요청 실패·그 건만 건너뜀으로 기록하고 대출 2를 상환한다")
+        void 대출_데이터_불일치는_상환_요청_실패로_기록한다() {
+            // given
+            givenOtherLoansRepaid();
+            LoanAccelerationNotFoundException inconsistent = new LoanAccelerationNotFoundException(1L);
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO)).willThrow(inconsistent);
+
+            // when
+            writer.write(twoTargets());
+
+            // then
+            then(processingFailureService).should()
+                    .recordLoanSkipped(FailureType.REPAYMENT_REQUEST_FAILED, 1L, inconsistent);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 업무 예외가 아닌 IllegalStateException이면 상환 요청 실패·그 건만 건너뜀으로 기록하고 대출 2를 상환한다")
+        void 예상하지_못한_예외는_상환_요청_실패로_기록한다() {
+            // given
+            givenOtherLoansRepaid();
+            IllegalStateException unexpected = new IllegalStateException("예상하지 못한 오류");
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO)).willThrow(unexpected);
+
+            // when
+            writer.write(twoTargets());
+
+            // then
+            then(processingFailureService).should()
+                    .recordLoanSkipped(FailureType.REPAYMENT_REQUEST_FAILED, 1L, unexpected);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        private Chunk<AutoDebitTargetResponse> twoTargets() {
+            return Chunk.of(new AutoDebitTargetResponse(1L, AMOUNT_1), new AutoDebitTargetResponse(2L, AMOUNT_2));
+        }
     }
 
     @Nested
@@ -305,5 +374,10 @@ class AutoDebitRepaymentWriterTest {
                     .mapToObj(id -> new AutoDebitTargetResponse(id, AMOUNT))
                     .toList());
         }
+    }
+
+    // strict stubs는 스텁과 다른 인자로 부르면 예외를 던지는데, Writer가 그 예외도 처리 실패로 기록하므로 다른 대출은 성공으로 둔다.
+    private void givenOtherLoansRepaid() {
+        given(repaymentService.repay(anyLong(), any(), any())).willReturn(null);
     }
 }

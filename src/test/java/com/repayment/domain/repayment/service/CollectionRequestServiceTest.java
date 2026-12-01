@@ -1,14 +1,18 @@
 package com.repayment.domain.repayment.service;
 
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.loan.exception.LoanAlreadyPaidOffException;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepayableAmountResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentEligibilityResponse;
 import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
+import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.RepaymentAmountLeftOverException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.mapper.CollectionRequestMapper;
 import com.repayment.global.code.CollectionRequestStatus;
+import com.repayment.global.code.FailureResult;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.DisplayName;
@@ -51,6 +55,9 @@ class CollectionRequestServiceTest {
 
     @Mock
     private CollectionRequestMapper collectionRequestMapper;
+
+    @Mock
+    private ProcessingFailureService processingFailureService;
 
     @InjectMocks
     private CollectionRequestService collectionRequestService;
@@ -164,31 +171,41 @@ class CollectionRequestServiceTest {
 
         private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 17, 10, 0);
 
+        private static final CollectionResultPendingException PENDING =
+                new CollectionResultPendingException("20261017000007");
+
         @Test
-        @DisplayName("지금까지 시도 0번이면 다음 시도 시각을 1분 뒤인 10:01로 바꾼다")
+        @DisplayName("지금까지 시도 0번이면 다음 시도 시각을 1분 뒤인 10:01로 바꾸고 처리 실패는 기록하지 않는다")
         void 첫_간격은_1분이다() {
             // when
-            collectionRequestService.recordRetryAttempt(retryTarget(0), NOW);
+            collectionRequestService.recordRetryAttempt(retryTarget(0), FailureType.COLLECTION_RESULT_PENDING,
+                    PENDING, NOW);
 
             // then
             then(collectionRequestMapper).should()
                     .updateRetryAttempt(COLLECTION_REQUEST_ID, LocalDateTime.of(2026, 10, 17, 10, 1));
+            then(processingFailureService).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("지금까지 시도 4번이면 다음 시도 시각을 16분 뒤인 10:16으로 바꾼다")
-        void 시도할수록_간격이_두_배로_늘어난다() {
+        @DisplayName("지금까지 시도 4번이면 다음 시도 시각을 16분 뒤인 10:16으로 바꾸고, 상한 5번에 이르러 넘겨받은 집금 결과 미확정으로 재처리 중단을 기록한다")
+        void 시도할수록_간격이_두_배로_늘어나고_상한에_이르면_기록한다() {
             // when
-            collectionRequestService.recordRetryAttempt(retryTarget(4), NOW);
+            collectionRequestService.recordRetryAttempt(retryTarget(4), FailureType.COLLECTION_RESULT_PENDING,
+                    PENDING, NOW);
 
             // then
             then(collectionRequestMapper).should()
                     .updateRetryAttempt(COLLECTION_REQUEST_ID, LocalDateTime.of(2026, 10, 17, 10, 16));
+            then(processingFailureService).should().recordCollectionRequestFailed(
+                    FailureType.COLLECTION_RESULT_PENDING, FailureResult.RETRY_STOPPED,
+                    LOAN_ACCOUNT_ID, COLLECTION_REQUEST_ID, PENDING);
         }
 
         private CollectionRequestResponse retryTarget(int retryCount) {
             return CollectionRequestResponse.builder()
                     .collectionRequestId(COLLECTION_REQUEST_ID)
+                    .loanAccountId(LOAN_ACCOUNT_ID)
                     .retryCount(retryCount)
                     .build();
         }
@@ -236,20 +253,25 @@ class CollectionRequestServiceTest {
     class 재처리_멈춤 {
 
         @Test
-        @DisplayName("집금 요청 1건의 재처리를 멈추면 그 요청의 시도 횟수를 상한으로 올린다")
-        void 시도_횟수를_상한으로_올린다() {
+        @DisplayName("집금 요청 1건의 재처리를 멈추면 그 요청의 시도 횟수를 상한으로 올리고 상환 반영 실패로 재처리 중단을 기록한다")
+        void 시도_횟수를_상한으로_올리고_기록한다() {
             // given
             CollectionRequestResponse request = CollectionRequestResponse.builder()
                     .collectionRequestId(COLLECTION_REQUEST_ID)
+                    .loanAccountId(LOAN_ACCOUNT_ID)
                     .sendDate(SEND_DATE)
                     .telegramNo(7)
                     .build();
+            IllegalStateException cause = new IllegalStateException("반영 실패");
 
             // when
-            collectionRequestService.stopRetry(request, new IllegalStateException("반영 실패"));
+            collectionRequestService.stopRetry(request, cause);
 
             // then
             then(collectionRequestMapper).should().updateRetryCountToLimit(COLLECTION_REQUEST_ID);
+            then(processingFailureService).should().recordCollectionRequestFailed(
+                    FailureType.REPAYMENT_REFLECTION_FAILED, FailureResult.RETRY_STOPPED,
+                    LOAN_ACCOUNT_ID, COLLECTION_REQUEST_ID, cause);
         }
     }
 

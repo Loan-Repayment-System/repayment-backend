@@ -4,6 +4,7 @@ import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.InsufficientBalanceException;
 import com.repayment.global.code.CollectionRequestStatus;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -67,11 +68,11 @@ class CollectionRetryServiceTest {
             then(collectionService).should(inOrder).collect(request);
             then(collectionRequestService).should(inOrder).markCollected(COLLECTION_REQUEST_ID);
             then(repaymentReflectionService).should(inOrder).reflect(request);
-            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any(), any(), any());
         }
 
         @Test
-        @DisplayName("집금에 성공하고 반영이 데이터 오류가 아닌 이유로 실패하면 집금 완료로 바꾸고 시도를 기록하며, 재처리를 멈추지 않는다")
+        @DisplayName("집금에 성공하고 반영이 데이터 오류가 아닌 이유로 실패하면 집금 완료로 바꾸고 상환 반영 실패로 시도를 기록하며, 재처리를 멈추지 않는다")
         void 집금_성공_후_반영이_데이터_오류가_아닌_이유로_실패하면_시도를_기록한다() {
             // given
             IllegalStateException failed = new IllegalStateException("반영 실패");
@@ -83,7 +84,8 @@ class CollectionRetryServiceTest {
 
             // then
             then(collectionRequestService).should().markCollected(COLLECTION_REQUEST_ID);
-            then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should()
+                    .recordRetryAttempt(request, FailureType.REPAYMENT_REFLECTION_FAILED, failed, NOW);
             then(collectionRequestService).should(never()).stopRetry(any(), any());
         }
 
@@ -100,22 +102,23 @@ class CollectionRetryServiceTest {
             // then
             then(collectionRequestService).should().markFailed(COLLECTION_REQUEST_ID);
             then(repaymentReflectionService).shouldHaveNoInteractions();
-            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any(), any(), any());
         }
 
         @Test
-        @DisplayName("응답이 없으면 상태를 바꾸지 않고 반영하지 않으며 시도를 기록한다")
+        @DisplayName("응답이 없으면 상태를 바꾸지 않고 반영하지 않으며 집금 결과 미확정으로 시도를 기록한다")
         void 응답이_없으면_시도를_기록한다() {
             // given
-            willThrow(new CollectionResultPendingException(TRANSACTION_NO,
-                    new UncheckedIOException(new SocketTimeoutException("Read timed out"))))
-                    .given(collectionService).collect(request);
+            CollectionResultPendingException pending = new CollectionResultPendingException(TRANSACTION_NO,
+                    new UncheckedIOException(new SocketTimeoutException("Read timed out")));
+            willThrow(pending).given(collectionService).collect(request);
 
             // when
             collectionRetryService.retry(request, NOW);
 
             // then
-            then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should()
+                    .recordRetryAttempt(request, FailureType.COLLECTION_RESULT_PENDING, pending, NOW);
             then(collectionRequestService).should(never()).markCollected(anyLong());
             then(collectionRequestService).should(never()).markFailed(anyLong());
             then(repaymentReflectionService).shouldHaveNoInteractions();
@@ -137,11 +140,11 @@ class CollectionRetryServiceTest {
             // then
             then(repaymentReflectionService).should().reflect(request);
             then(collectionService).shouldHaveNoInteractions();
-            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any(), any(), any());
         }
 
         @Test
-        @DisplayName("반영이 데이터 오류가 아닌 이유로 실패하면 집금은 보내지 않고 시도를 기록하며, 재처리를 멈추지 않는다")
+        @DisplayName("반영이 데이터 오류가 아닌 이유로 실패하면 집금은 보내지 않고 상환 반영 실패로 시도를 기록하며, 재처리를 멈추지 않는다")
         void 반영이_데이터_오류가_아닌_이유로_실패하면_시도를_기록한다() {
             // given
             IllegalStateException failed = new IllegalStateException("반영 실패");
@@ -153,7 +156,8 @@ class CollectionRetryServiceTest {
 
             // then
             then(collectionService).shouldHaveNoInteractions();
-            then(collectionRequestService).should().recordRetryAttempt(request, NOW);
+            then(collectionRequestService).should()
+                    .recordRetryAttempt(request, FailureType.REPAYMENT_REFLECTION_FAILED, failed, NOW);
             then(collectionRequestService).should(never()).stopRetry(any(), any());
         }
 
@@ -170,7 +174,7 @@ class CollectionRetryServiceTest {
 
             // then
             then(collectionRequestService).should().stopRetry(request, failed);
-            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any());
+            then(collectionRequestService).should(never()).recordRetryAttempt(any(), any(), any(), any());
         }
     }
 

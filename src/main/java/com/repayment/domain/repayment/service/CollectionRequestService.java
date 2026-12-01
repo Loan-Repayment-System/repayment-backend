@@ -1,15 +1,17 @@
 package com.repayment.domain.repayment.service;
 
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentEligibilityResponse;
 import com.repayment.domain.repayment.exception.CollectionRequestNotCollectedException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.mapper.CollectionRequestMapper;
 import com.repayment.global.code.CollectionRequestStatus;
+import com.repayment.global.code.FailureResult;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +24,6 @@ import java.time.LocalDateTime;
  * 집금 요청을 저장하고 상태를 바꾼다. 집금 요청의 상태는 여기서만 바꾼다.
  * 상태는 직전 상태일 때만 바꿔, 같은 요청이 두 번 반영되지 않게 한다.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CollectionRequestService {
@@ -36,6 +37,7 @@ public class CollectionRequestService {
     private final RepaymentEligibilityService repaymentEligibilityService;
     private final TelegramNoService telegramNoService;
     private final CollectionRequestMapper collectionRequestMapper;
+    private final ProcessingFailureService processingFailureService;
 
     /**
      * 상환 가능 확인 → 처리 중인 상환 확인 → 채번 → 집금 요청 저장을 한 트랜잭션으로 하고 커밋한다.
@@ -91,14 +93,16 @@ public class CollectionRequestService {
 
     /**
      * 시도 횟수를 1 올리고, 다음 시도 시각을 now + 2^(지금까지 시도 횟수)분으로 바꾼다. 간격은 1 → 2 → 4 → 8 → 16분으로 늘어난다.
-     * 이번 기록으로 상한에 이르면 더는 재처리하지 않으므로 사람이 확인하도록 에러 로그를 남긴다.
+     * 이번 기록으로 상한에 이르면 더는 재처리하지 않으므로 담당자가 확인하도록 처리 실패를 기록한다.
+     * 실패 지점은 부르는 쪽이 넘긴다. 집금에 성공한 뒤 반영에 실패하면 넘겨받은 요청의 상태는 아직 요청이기 때문이다.
      */
-    public void recordRetryAttempt(CollectionRequestResponse request, LocalDateTime now) {
+    public void recordRetryAttempt(CollectionRequestResponse request, FailureType failureType, RuntimeException cause,
+                                   LocalDateTime now) {
         LocalDateTime nextRetryAt = now.plusMinutes((long) Math.pow(2, request.getRetryCount()));
         collectionRequestMapper.updateRetryAttempt(request.getCollectionRequestId(), nextRetryAt);
         if (request.getRetryCount() + 1 == MAX_RETRY_COUNT) {
-            log.error("미확정 집금 재처리 상한 도달 collectionRequestId={} status={}",
-                    request.getCollectionRequestId(), request.getCollectionRequestStatusId());
+            processingFailureService.recordCollectionRequestFailed(failureType, FailureResult.RETRY_STOPPED,
+                    request.getLoanAccountId(), request.getCollectionRequestId(), cause);
         }
     }
 
@@ -111,13 +115,13 @@ public class CollectionRequestService {
     }
 
     /**
-     * 시도 횟수를 상한으로 올려 재처리하지 않고, 사람이 확인하도록 에러 로그를 남긴다.
+     * 시도 횟수를 상한으로 올려 재처리하지 않고, 담당자가 확인하도록 처리 실패를 기록한다.
      * 집금 완료 상태는 그대로 두어 그 대출의 새 상환은 계속 막는다.
      */
     public void stopRetry(CollectionRequestResponse request, RuntimeException cause) {
         collectionRequestMapper.updateRetryCountToLimit(request.getCollectionRequestId());
-        log.error("상환 반영 데이터 오류로 재처리 중단 collectionRequestId={} transactionNo={}",
-                request.getCollectionRequestId(), request.getTransactionNo(), cause);
+        processingFailureService.recordCollectionRequestFailed(FailureType.REPAYMENT_REFLECTION_FAILED,
+                FailureResult.RETRY_STOPPED, request.getLoanAccountId(), request.getCollectionRequestId(), cause);
     }
 
     private void rejectIfInProgress(Long loanAccountId) {

@@ -2,6 +2,7 @@ package com.repayment.domain.repayment.service;
 
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.exception.CollectionRejectedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -43,7 +44,7 @@ public class CollectionRetryService {
             collectionRequestService.markFailed(request.getCollectionRequestId());
             return;
         } catch (CollectionResultPendingException e) {
-            collectionRequestService.recordRetryAttempt(request, now);
+            collectionRequestService.recordRetryAttempt(request, FailureType.COLLECTION_RESULT_PENDING, e, now);
             return;
         }
         collectionRequestService.markCollected(request.getCollectionRequestId());
@@ -58,7 +59,7 @@ public class CollectionRetryService {
             if (collectionRequestService.isReflectionDataError(e)) {
                 collectionRequestService.stopRetry(request, e);
             } else {
-                collectionRequestService.recordRetryAttempt(request, now);
+                collectionRequestService.recordRetryAttempt(request, FailureType.REPAYMENT_REFLECTION_FAILED, e, now);
             }
         }
     }

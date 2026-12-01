@@ -90,6 +90,7 @@ class RepaymentServiceIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        jdbcTemplate.update("DELETE FROM processing_failure");
         jdbcTemplate.update("DELETE FROM repayment_allocation");
         jdbcTemplate.update("DELETE FROM repayment");
         jdbcTemplate.update("DELETE FROM collection_request");

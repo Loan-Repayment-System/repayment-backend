@@ -6,6 +6,8 @@ import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedExcepti
 import com.repayment.domain.repayment.service.RepayableAmountService;
 import com.repayment.domain.repayment.service.RepaymentService;
 import com.repayment.global.code.AutoDebitAgreementStatus;
+import com.repayment.global.code.FailureResult;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -33,10 +35,13 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -98,6 +103,7 @@ class AutoDebitRepaymentJobIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        jdbcTemplate.update("DELETE FROM processing_failure");
         jdbcTemplate.update("DELETE FROM repayment_allocation");
         jdbcTemplate.update("DELETE FROM repayment");
         jdbcTemplate.update("DELETE FROM collection_request");
@@ -293,7 +299,7 @@ class AutoDebitRepaymentJobIntegrationTest {
 
         // 실패 대처 case 2
         @Test
-        @DisplayName("상한 3번 모두 실패하면 skip하지 않고 Job이 실패하며, 같은 chunk의 대출 1·2·3을 상환하지 않는다")
+        @DisplayName("상한 3번 모두 실패하면 skip하지 않고 Job이 실패하며, 같은 chunk의 대출 1·2·3을 상환하지 않고 이 실행을 갚을 금액 계산 실패·Job 실패로 기록한다")
         void 재시도를_소진하면_Job이_실패한다() throws Exception {
             // given
             willThrow(connectionFailure()).given(repayableAmountService).calculate(eq(2L), any());
@@ -306,6 +312,11 @@ class AutoDebitRepaymentJobIntegrationTest {
             then(repayableAmountService).should(times(3)).calculate(eq(2L), any());
             assertThat(processSkipCount(execution)).isZero();
             assertThat(countCollectionRequests()).isZero();
+            assertThat(findProcessingFailures())
+                    .extracting(row -> row.get("failure_type_id"), row -> row.get("failure_result_id"),
+                            row -> row.get("loan_account_id"), row -> row.get("batch_job_execution_id"))
+                    .containsExactly(tuple(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED.getId(),
+                            FailureResult.JOB_FAILED.getId(), null, execution.getId()));
         }
     }
 
@@ -321,7 +332,7 @@ class AutoDebitRepaymentJobIntegrationTest {
 
         // 실패 대처 case 2
         @Test
-        @DisplayName("판정이 기한이익상실인데 기한이익상실 기록이 없으면 대출 2만 skip하고 대출 1·3을 상환해 Job이 완료된다")
+        @DisplayName("판정이 기한이익상실인데 기한이익상실 기록이 없으면 대출 2만 skip하고 대출 1·3을 상환해 Job이 완료되며, 대출 2를 갚을 금액 계산 실패·그 건만 건너뜀으로 기록한다")
         void 기한이익상실_기록이_없으면_그_대출만_skip한다() throws Exception {
             // given
             insertJudgment(2L, LoanJudgmentStatus.INSTALLMENT_ACCELERATION);
@@ -334,6 +345,11 @@ class AutoDebitRepaymentJobIntegrationTest {
             assertThat(processSkipCount(execution)).isEqualTo(1);
             assertThat(findRequestedLoanAccountIds()).containsExactly(1L, 3L);
             assertThat(countRepayments()).isEqualTo(2);
+            assertThat(findProcessingFailures())
+                    .extracting(row -> row.get("failure_type_id"), row -> row.get("failure_result_id"),
+                            row -> row.get("loan_account_id"), row -> row.get("batch_job_execution_id"))
+                    .containsExactly(tuple(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED.getId(),
+                            FailureResult.ITEM_SKIPPED.getId(), 2L, null));
         }
 
         // 실패 대처 case 2
@@ -399,6 +415,11 @@ class AutoDebitRepaymentJobIntegrationTest {
             assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
             assertThat(processSkipCount(execution)).isZero();
             assertThat(countCollectionRequests()).isZero();
+            assertThat(findProcessingFailures())
+                    .extracting(row -> row.get("failure_type_id"), row -> row.get("failure_result_id"),
+                            row -> row.get("loan_account_id"), row -> row.get("batch_job_execution_id"))
+                    .containsExactly(tuple(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED.getId(),
+                            FailureResult.JOB_FAILED.getId(), null, execution.getId()));
         }
     }
 
@@ -511,6 +532,26 @@ class AutoDebitRepaymentJobIntegrationTest {
 
     private int countCollectionRequests() {
         return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM collection_request", Integer.class);
+    }
+
+    // 숫자 컬럼은 드라이버에 따라 타입이 달라 int·long으로 맞춘다.
+    private List<Map<String, Object>> findProcessingFailures() {
+        return jdbcTemplate.queryForList("SELECT failure_type_id, failure_result_id, loan_account_id, "
+                        + "batch_job_execution_id FROM processing_failure ORDER BY processing_failure_id")
+                .stream()
+                .map(row -> {
+                    Map<String, Object> converted = new HashMap<>();
+                    converted.put("failure_type_id", ((Number) row.get("failure_type_id")).intValue());
+                    converted.put("failure_result_id", ((Number) row.get("failure_result_id")).intValue());
+                    converted.put("loan_account_id", toLong(row.get("loan_account_id")));
+                    converted.put("batch_job_execution_id", toLong(row.get("batch_job_execution_id")));
+                    return converted;
+                })
+                .toList();
+    }
+
+    private static Long toLong(Object value) {
+        return value == null ? null : ((Number) value).longValue();
     }
 
     private int countRepayments() {

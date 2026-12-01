@@ -1,13 +1,18 @@
 package com.repayment.batch.writer;
 
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
+import com.repayment.domain.repayment.exception.CollectionFailedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.RepaymentExceedsRepayableAmountException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.domain.repayment.service.RepaymentService;
+import com.repayment.global.code.FailureType;
 import com.repayment.global.code.RepaymentChannel;
+import com.repayment.global.exception.BusinessException;
 import com.repayment.global.exception.CollectionRejectedException;
+import com.repayment.global.exception.DataInconsistencyException;
 import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.batch.core.configuration.annotation.StepScope;
@@ -27,7 +32,9 @@ import java.math.BigDecimal;
  *   <li>일시적 DB 오류: 상환 모듈이 다시 시도하고도 실패했으므로 Job을 멈춘다.</li>
  *   <li>집금 결과 확인 중이 연속 pendingCollectionLimit건: 펌뱅킹이 응답하지 못하는 상태로 보고 Job을 멈춘다.
  *       남은 대출마다 응답을 기다리며 요청 상태의 집금 요청을 쌓지 않게 한다.</li>
- *   <li>그 밖: 경고 로그를 남기고 다음 대출로 넘어간다.</li>
+ *   <li>담당자가 확인해야 할 실패: 처리 실패를 기록하고 다음 대출로 넘어간다.
+ *       고객 계좌 문제가 아닌 거절, 대출 데이터 불일치, 업무 예외가 아닌 예상하지 못한 예외가 해당한다.</li>
+ *   <li>그 밖: 갚을 금액 없음, 상환 진행 중, 고객 계좌 문제로 인한 거절처럼 담당자가 할 일이 없으므로 경고 로그만 남긴다.</li>
  * </ul>
  * 연속 횟수는 Step 실행마다 0에서 시작하고 chunk를 넘어 이어진다.
  * 성공·거절·반영 중이면 펌뱅킹이 응답한 것이므로 0으로 되돌리고, 펌뱅킹까지 가지 않은 실패는 그대로 둔다.
@@ -38,14 +45,17 @@ import java.math.BigDecimal;
 public class AutoDebitRepaymentWriter implements ItemWriter<AutoDebitTargetResponse> {
 
     private final RepaymentService repaymentService;
+    private final ProcessingFailureService processingFailureService;
     private final int pendingCollectionLimit;
 
     private int consecutivePendingCollections;
 
     public AutoDebitRepaymentWriter(RepaymentService repaymentService,
+                                    ProcessingFailureService processingFailureService,
                                     @Value("${auto-debit-repayment.pending-collection-limit}")
                                     int pendingCollectionLimit) {
         this.repaymentService = repaymentService;
+        this.processingFailureService = processingFailureService;
         this.pendingCollectionLimit = pendingCollectionLimit;
     }
 
@@ -84,7 +94,13 @@ public class AutoDebitRepaymentWriter implements ItemWriter<AutoDebitTargetRespo
             throw new AutoDebitRepaymentAbortedException(loanAccountId, e);
         }
         countFirmbankingResponse(loanAccountId, e);
-        log.warn("자동 이체 상환 실패 loanAccountId={} amount={}", loanAccountId, amount, e);
+        if (e instanceof CollectionFailedException) {
+            processingFailureService.recordLoanSkipped(FailureType.COLLECTION_REJECTED, loanAccountId, e);
+        } else if (e instanceof DataInconsistencyException || !(e instanceof BusinessException)) {
+            processingFailureService.recordLoanSkipped(FailureType.REPAYMENT_REQUEST_FAILED, loanAccountId, e);
+        } else {
+            log.warn("자동 이체 상환 실패 loanAccountId={} amount={}", loanAccountId, amount, e);
+        }
     }
 
     private void countFirmbankingResponse(Long loanAccountId, RuntimeException e) {

@@ -1,7 +1,9 @@
 package com.repayment.batch.launcher;
 
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.AutoDebitRepaymentRunResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentFailedException;
+import com.repayment.global.code.FailureType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.Job;
@@ -28,6 +30,7 @@ public class AutoDebitRepaymentJobRunner {
 
     private final JobLauncher jobLauncher;
     private final Job autoDebitRepaymentJob;
+    private final ProcessingFailureService processingFailureService;
     private final Clock clock;
 
     /**
@@ -60,11 +63,17 @@ public class AutoDebitRepaymentJobRunner {
                 .build();
     }
 
+    // Job을 띄우지도 못하면 Step 실패 기록이 남지 않으므로 여기서 기록한다.
     private JobExecution launch(LocalDateTime now) throws JobExecutionException {
         JobParameters parameters = new JobParametersBuilder()
                 .addLocalDate("businessDate", now.toLocalDate())
                 .addLocalDateTime("requestedAt", now)
                 .toJobParameters();
-        return jobLauncher.run(autoDebitRepaymentJob, parameters);
+        try {
+            return jobLauncher.run(autoDebitRepaymentJob, parameters);
+        } catch (JobExecutionException | RuntimeException e) {
+            processingFailureService.recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, e);
+            throw e;
+        }
     }
 }

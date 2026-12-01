@@ -1,7 +1,9 @@
 package com.repayment.batch.launcher;
 
+import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.AutoDebitRepaymentRunResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentFailedException;
+import com.repayment.global.code.FailureType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,9 @@ class AutoDebitRepaymentJobRunnerTest {
 
     @Mock
     private Job autoDebitRepaymentJob;
+
+    @Mock
+    private ProcessingFailureService processingFailureService;
 
     @Nested
     @DisplayName("스케줄로 실행할 때")
@@ -109,7 +114,7 @@ class AutoDebitRepaymentJobRunnerTest {
         }
 
         @Test
-        @DisplayName("JobLauncher가 실행을 거절해 JobExecutionAlreadyRunningException을 던지면 그 예외를 원인으로 자동 이체 상환 실패를 던진다")
+        @DisplayName("JobLauncher가 실행을 거절해 JobExecutionAlreadyRunningException을 던지면 Job 실행 실패·Job 실패로 기록하고, 그 예외를 원인으로 자동 이체 상환 실패를 던진다")
         void 실행이_거절되면_자동_이체_상환_실패로_감싼다() throws Exception {
             // given
             AutoDebitRepaymentJobRunner runner = newRunner();
@@ -121,11 +126,14 @@ class AutoDebitRepaymentJobRunnerTest {
 
             // then
             assertThat(thrown).isInstanceOf(AutoDebitRepaymentFailedException.class).hasCause(cause);
+            then(processingFailureService).should()
+                    .recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, cause);
         }
     }
 
     private AutoDebitRepaymentJobRunner newRunner() {
-        return new AutoDebitRepaymentJobRunner(jobLauncher, autoDebitRepaymentJob, NINE_IN_SEOUL);
+        return new AutoDebitRepaymentJobRunner(jobLauncher, autoDebitRepaymentJob, processingFailureService,
+                NINE_IN_SEOUL);
     }
 
     private static JobExecution execution(BatchStatus status) {
