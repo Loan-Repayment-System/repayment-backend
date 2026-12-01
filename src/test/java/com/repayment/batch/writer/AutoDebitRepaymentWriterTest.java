@@ -19,7 +19,6 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.batch.item.Chunk;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.math.BigDecimal;
@@ -136,23 +135,6 @@ class AutoDebitRepaymentWriterTest {
     @Nested
     @DisplayName("상환 모듈이 다시 시도하고도 DB 오류로 실패할 때")
     class DB_오류 {
-
-        @Test
-        @DisplayName("대출 1이 잠금 획득 실패면 그 대출만 넘어가고 대출 2를 상환한다")
-        void 잠금_획득_실패는_다음_대출로_넘어간다() {
-            // given
-            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
-                    .willThrow(new CannotAcquireLockException("NOWAIT"));
-
-            // when
-            Throwable thrown = catchThrowable(() -> writer.write(Chunk.of(
-                    new AutoDebitTargetResponse(1L, AMOUNT_1),
-                    new AutoDebitTargetResponse(2L, AMOUNT_2))));
-
-            // then
-            assertThat(thrown).isNull();
-            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
-        }
 
         @Test
         @DisplayName("대출 1이 커넥션 획득 실패면 그 오류를 원인으로 담은 중단 예외를 던지고 대출 2는 상환하지 않는다")

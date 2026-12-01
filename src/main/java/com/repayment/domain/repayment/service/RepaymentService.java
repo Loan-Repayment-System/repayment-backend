@@ -7,11 +7,13 @@ import com.repayment.domain.loan.mapper.LoanAccountMapper;
 import com.repayment.domain.loan.mapper.LoanStatusJudgmentMapper;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
+import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.exception.CollectionRejectedException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +30,7 @@ import java.time.temporal.ChronoUnit;
  * TX1만 일시적 DB 오류에 다시 시도한다. 집금 뒤 단계를 처음부터 다시 하면 출금이 두 번 될 수 있다.
  *
  * <ul>
+ *   <li>TX1 잠금 획득 실패: 다시 시도하고도 실패하면 상환 진행 중 예외로 바꿔 던진다.</li>
  *   <li>거절 응답: 거절 상태로 바꾸고 거절 예외를 그대로 던진다.</li>
  *   <li>응답 없음: 요청 상태로 두고 결과 확인 중 예외를 던진다.</li>
  *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다. 데이터 오류면 재처리 대상에서도 뺀다.</li>
@@ -52,12 +55,22 @@ public class RepaymentService {
         // DATETIME은 초 미만을 반올림해 저장하므로, 저장할 값과 돌려줄 값이 같도록 먼저 버린다.
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
 
-        // 시도마다 새 트랜잭션이고, 실패한 시도는 롤백되어 남는 것이 없다.
-        CollectionRequestResponse request = transientDatabaseRetryTemplate.execute(
-                context -> collectionRequestService.create(loanAccountId, amount, channel, now));
+        CollectionRequestResponse request = createRequest(loanAccountId, amount, channel, now);
         collect(request);
         reflect(request);
         return readResult(loanAccountId, amount, now, now.toLocalDate());
+    }
+
+    // 시도마다 새 트랜잭션이고, 실패한 시도는 롤백되어 남는 것이 없다.
+    // 다시 시도하고도 잠금을 얻지 못하면 같은 대출의 다른 상환이 진행 중인 것이다.
+    private CollectionRequestResponse createRequest(Long loanAccountId, BigDecimal amount, RepaymentChannel channel,
+                                                    LocalDateTime now) {
+        try {
+            return transientDatabaseRetryTemplate.execute(
+                    context -> collectionRequestService.create(loanAccountId, amount, channel, now));
+        } catch (PessimisticLockingFailureException e) {
+            throw new RepaymentInProgressException(loanAccountId, e);
+        }
     }
 
     private void collect(CollectionRequestResponse request) {
