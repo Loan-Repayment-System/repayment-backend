@@ -24,7 +24,8 @@
 | delinquency_status | 연체금 상태 | 1 진행중, 2 해소 |
 | repayment_channel | 상환 채널 | 1 고객 상환, 2 자동 상환 |
 | daily_closing_status | 일마감 상태 | 1 진행중, 2 완료, 3 실패 |
-| failure_type | 실패 종류 | 1 기준금리 조회 오류, 2 대출 스케줄 판정 실패, 3 대출 상태 판정 실패, 4 상태 변화 처리 실패, 5 배치 중단 |
+| failure_type | 실패 종류 | 1 기준금리 조회 오류, 2 대출 스케줄 판정 실패, 3 대출 상태 판정 실패, 4 상태 변화 처리 실패, 5 배치 중단, 6 자동 이체 상환 Job 실행 실패, 7 자동 이체 상환 대상 조회 실패, 8 갚을 금액 계산 실패, 9 상환 요청 실패, 10 집금 거절, 11 집금 결과 미확정, 12 상환 반영 실패 |
+| failure_result | 실패 결과 | 1 Job 실패, 2 그 건만 건너뜀, 3 재처리 중단 |
 | repayment_target_type | 충당 대상 종류 | 1 회차 연체금, 2 회차 이자, 3 회차 원금, 11 기한이익상실 옮긴 연체금, 12 기한이익상실 하루 연체금, 13 기한이익상실 옮긴 이자, 14 기한이익상실 하루 약정이자, 15 기한이익상실 옮긴 밀린 원금, 16 기한이익상실 나머지 원금, 21 만기 경과 옮긴 연체금, 22 만기 경과 하루 연체금, 23 만기 경과 옮긴 이자, 24 만기 경과 원금잔액 |
 
 ---
@@ -255,15 +256,18 @@
 | No. | 컬럼 한글명 | 컬럼 영문명 | 데이터 타입 | 제약조건 | NULL | 기본값 | 비고 |
 |---|---|---|---|---|---|---|---|
 | 1 | 실패ID | processing_failure_id | BIGINT | PK | N | AUTO_INCREMENT | |
-| 2 | 실패 종류 | failure_type_id | INT | FK | N | | |
-| 3 | 기준일 | business_date | DATE | | N | | |
-| 4 | 대출계좌ID | loan_account_id | BIGINT | FK | Y | | |
-| 5 | 회차ID | repayment_schedule_id | BIGINT | FK | Y | | |
-| 6 | 사유 | reason | VARCHAR(1000) | | N | | |
-| 7 | 배치 실행ID | batch_job_execution_id | BIGINT | | Y | | BATCH_JOB_EXECUTION 참조(FK 없음, V2보다 먼저 생성) |
-| 8 | 발생 일시 | occurred_at | DATETIME | | N | | |
-| 9 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
-| 10 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
+| 2 | 실패 종류 | failure_type_id | INT | FK | N | | 실패한 지점 |
+| 3 | 실패 결과 | failure_result_id | INT | FK | N | | Job 실패·그 건만 건너뜀·재처리 중단 |
+| 4 | 기준일 | business_date | DATE | | N | | |
+| 5 | 대출계좌ID | loan_account_id | BIGINT | FK | Y | | |
+| 6 | 회차ID | repayment_schedule_id | BIGINT | FK | Y | | |
+| 7 | 집금 요청ID | collection_request_id | BIGINT | FK | Y | | |
+| 8 | 사유 | reason | VARCHAR(1000) | | N | | |
+| 9 | 예외 클래스 | exception_class | VARCHAR(255) | | Y | | |
+| 10 | 배치 실행ID | batch_job_execution_id | BIGINT | | Y | | BATCH_JOB_EXECUTION 참조(FK 없음, V2보다 먼저 생성) |
+| 11 | 발생 일시 | occurred_at | DATETIME | | N | | |
+| 12 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
+| 13 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
 
 ---
 
