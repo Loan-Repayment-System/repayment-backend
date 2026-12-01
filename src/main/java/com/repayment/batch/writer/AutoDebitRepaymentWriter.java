@@ -14,7 +14,6 @@ import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.batch.item.Chunk;
 import org.springframework.batch.item.ItemWriter;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -25,7 +24,7 @@ import java.math.BigDecimal;
  *
  * <ul>
  *   <li>갚을 금액 초과: Processor 계산 뒤 고객이 일부를 먼저 갚았다. 남은 갚을 금액으로 한 번 더 상환한다.</li>
- *   <li>잠금 획득 실패를 뺀 일시적 DB 오류: 상환 모듈이 다시 시도하고도 실패했으므로 Job을 멈춘다.</li>
+ *   <li>일시적 DB 오류: 상환 모듈이 다시 시도하고도 실패했으므로 Job을 멈춘다.</li>
  *   <li>집금 결과 확인 중이 연속 pendingCollectionLimit건: 펌뱅킹이 응답하지 못하는 상태로 보고 Job을 멈춘다.
  *       남은 대출마다 응답을 기다리며 요청 상태의 집금 요청을 쌓지 않게 한다.</li>
  *   <li>그 밖: 경고 로그를 남기고 다음 대출로 넘어간다.</li>
@@ -99,8 +98,8 @@ public class AutoDebitRepaymentWriter implements ItemWriter<AutoDebitTargetRespo
         }
     }
 
-    // 잠금 획득 실패는 그 대출만의 문제라 Job을 멈추지 않는다. 일시적 DB 오류에 들어가므로 따로 뺀다.
+    // 잠금 획득 실패는 상환 모듈이 상환 진행 중으로 바꿔 던지므로 여기 오지 않는다.
     private static boolean isDatabaseFailure(RuntimeException e) {
-        return TransientDatabaseErrors.matches(e) && !(e instanceof PessimisticLockingFailureException);
+        return TransientDatabaseErrors.matches(e);
     }
 }

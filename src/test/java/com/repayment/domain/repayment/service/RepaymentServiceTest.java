@@ -371,6 +371,25 @@ class RepaymentServiceTest {
                     .create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT);
             then(collectionService).shouldHaveNoInteractions();
         }
+
+        @Test
+        @DisplayName("3번 모두 잠금 획득 실패면 다른 상환이 대출을 쓰고 있는 것이라 마지막 잠금 실패를 원인으로 담은 상환 진행 중 예외를 던지고 집금은 부르지 않는다")
+        void 세_번_모두_잠금_획득_실패면_상환_진행_중_예외를_던진다() {
+            // given
+            CannotAcquireLockException last = new CannotAcquireLockException("third");
+            given(collectionRequestService.create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT))
+                    .willThrow(new CannotAcquireLockException("first"),
+                            new CannotAcquireLockException("second"), last);
+
+            // when
+            Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));
+
+            // then
+            assertThat(thrown).isInstanceOf(RepaymentInProgressException.class).hasCause(last);
+            then(collectionRequestService).should(times(3))
+                    .create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT);
+            then(collectionService).shouldHaveNoInteractions();
+        }
     }
 
     @Nested
