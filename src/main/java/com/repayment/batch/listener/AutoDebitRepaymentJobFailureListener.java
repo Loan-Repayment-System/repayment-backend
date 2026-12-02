@@ -50,15 +50,19 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
         remember(AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION, loanAccountId);
     }
 
-    // Writer는 Job을 멈춰야 할 때만 중단 예외를 던지고, 그 원인이 응답 없음이면 집금 결과 미확정이다.
+    // Writer는 Job을 멈춰야 할 때만 중단 예외를 던진다. 원인이 응답 없음이면 집금 결과 미확정, 아니면 상환 요청이다.
+    // 중단 예외가 아니면 Writer가 잡지 못한 Error이므로 대출을 알 수 없다.
     @Override
     public void onWriteError(Exception exception, Chunk<? extends AutoDebitTargetResponse> items) {
-        Long loanAccountId = exception instanceof AutoDebitRepaymentAbortedException aborted
-                ? aborted.getLoanAccountId()
-                : null;
-        remember(exception.getCause() instanceof CollectionResultPendingException
-                ? AutoDebitRepaymentFailurePoint.COLLECTION_RESULT_PENDING
-                : AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST, loanAccountId);
+        if (!(exception instanceof AutoDebitRepaymentAbortedException aborted)) {
+            remember(AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST, null);
+            return;
+        }
+        if (aborted.getCause() instanceof CollectionResultPendingException) {
+            remember(AutoDebitRepaymentFailurePoint.COLLECTION_RESULT_PENDING, aborted.getLoanAccountId());
+        } else {
+            remember(AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST, aborted.getLoanAccountId());
+        }
     }
 
     @Override
