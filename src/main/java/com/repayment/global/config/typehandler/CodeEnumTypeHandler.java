@@ -4,8 +4,6 @@ import com.repayment.global.code.CodeEnum;
 import com.repayment.global.code.CollectionRequestStatus;
 import com.repayment.global.code.DailyClosingStatus;
 import com.repayment.global.code.DelinquencyStatus;
-import com.repayment.global.code.FailureResult;
-import com.repayment.global.code.FailureType;
 import com.repayment.global.code.InterestType;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.LoanStatus;
@@ -35,8 +33,6 @@ import java.sql.SQLException;
         DelinquencyStatus.class,
         RepaymentChannel.class,
         DailyClosingStatus.class,
-        FailureType.class,
-        FailureResult.class,
         RepaymentTargetType.class,
         CollectionRequestStatus.class
 })
