@@ -4,7 +4,7 @@ import com.repayment.global.code.ErrorCode;
 import com.repayment.global.exception.BusinessException;
 
 /**
- * 기준금리를 조회하지 못했다. reason은 processing_failure의 사유로 남길 내용이다.
+ * 기준금리를 조회하지 못했다. reason은 조회하지 못한 사유다.
  */
 public class BaseRateFetchFailedException extends BusinessException {
 
