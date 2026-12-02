@@ -26,8 +26,9 @@ public class ProcessingFailureService {
     private final ProcessingFailureMapper processingFailureMapper;
     private final Clock clock;
 
-    public void recordJobFailed(FailureType failureType, Long batchJobExecutionId, Throwable cause) {
-        record(failureType, FailureResult.JOB_FAILED, null, null, batchJobExecutionId, cause);
+    public void recordJobFailed(FailureType failureType, Long loanAccountId, Long batchJobExecutionId,
+                                Throwable cause) {
+        record(failureType, FailureResult.JOB_FAILED, loanAccountId, null, batchJobExecutionId, cause);
     }
 
     public void recordLoanSkipped(FailureType failureType, Long loanAccountId, Throwable cause) {

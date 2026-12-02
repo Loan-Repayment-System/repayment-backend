@@ -72,7 +72,7 @@ public class AutoDebitRepaymentJobRunner {
         try {
             return jobLauncher.run(autoDebitRepaymentJob, parameters);
         } catch (JobExecutionException | RuntimeException e) {
-            processingFailureService.recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, e);
+            processingFailureService.recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, null, e);
             throw e;
         }
     }

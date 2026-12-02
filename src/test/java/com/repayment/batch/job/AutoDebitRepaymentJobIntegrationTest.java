@@ -299,7 +299,7 @@ class AutoDebitRepaymentJobIntegrationTest {
 
         // 실패 대처 case 2
         @Test
-        @DisplayName("상한 3번 모두 실패하면 skip하지 않고 Job이 실패하며, 같은 chunk의 대출 1·2·3을 상환하지 않고 이 실행을 갚을 금액 계산 실패·Job 실패로 기록한다")
+        @DisplayName("상한 3번 모두 실패하면 skip하지 않고 Job이 실패하며, 같은 chunk의 대출 1·2·3을 상환하지 않고 이 실행을 갚을 금액 계산 실패·Job 실패·대출 2로 기록한다")
         void 재시도를_소진하면_Job이_실패한다() throws Exception {
             // given
             willThrow(connectionFailure()).given(repayableAmountService).calculate(eq(2L), any());
@@ -316,7 +316,7 @@ class AutoDebitRepaymentJobIntegrationTest {
                     .extracting(row -> row.get("failure_type_id"), row -> row.get("failure_result_id"),
                             row -> row.get("loan_account_id"), row -> row.get("batch_job_execution_id"))
                     .containsExactly(tuple(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED.getId(),
-                            FailureResult.JOB_FAILED.getId(), null, execution.getId()));
+                            FailureResult.JOB_FAILED.getId(), 2L, execution.getId()));
         }
     }
 
@@ -400,7 +400,7 @@ class AutoDebitRepaymentJobIntegrationTest {
 
         // 실패 대처 case 2
         @Test
-        @DisplayName("코드 id가 없는 IllegalArgumentException이면 skip하지 않고 Job이 실패한다")
+        @DisplayName("코드 id가 없는 IllegalArgumentException이면 skip하지 않고 Job이 실패하며, 이 실행을 갚을 금액 계산 실패·Job 실패·대출 2로 기록한다")
         void skip하지_않고_Job이_실패한다() throws Exception {
             // given
             insertTargetLoans(1L, 2L, 3L);
@@ -419,7 +419,7 @@ class AutoDebitRepaymentJobIntegrationTest {
                     .extracting(row -> row.get("failure_type_id"), row -> row.get("failure_result_id"),
                             row -> row.get("loan_account_id"), row -> row.get("batch_job_execution_id"))
                     .containsExactly(tuple(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED.getId(),
-                            FailureResult.JOB_FAILED.getId(), null, execution.getId()));
+                            FailureResult.JOB_FAILED.getId(), 2L, execution.getId()));
         }
     }
 

@@ -49,24 +49,24 @@ class ProcessingFailureServiceTest {
     class 기록 {
 
         @Test
-        @DisplayName("09:00:30.789에 실행 7의 대상 조회 실패를 메시지 x 예외로 기록하면 Job 실패·실행 7·사유 x·예외 클래스·기준일 12/1·발생 09:00:30으로 저장하고 대상은 비운다")
+        @DisplayName("09:00:30.789에 실행 7·대출 1의 갚을 금액 계산 실패를 메시지 x 예외로 기록하면 Job 실패·실행 7·대출 1·사유 x·예외 클래스·기준일 12/1·발생 09:00:30으로 저장하고 회차·집금 요청은 비운다")
         void Job_실패를_기록한다() {
             // given
             IllegalStateException cause = new IllegalStateException("x");
 
             // when
-            processingFailureService.recordJobFailed(FailureType.AUTO_DEBIT_TARGET_READ_FAILED, 7L, cause);
+            processingFailureService.recordJobFailed(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED, 1L, 7L, cause);
 
             // then
             ProcessingFailureResponse saved = captureSaved();
-            assertThat(saved.getFailureTypeId()).isEqualTo(FailureType.AUTO_DEBIT_TARGET_READ_FAILED);
+            assertThat(saved.getFailureTypeId()).isEqualTo(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED);
             assertThat(saved.getFailureResultId()).isEqualTo(FailureResult.JOB_FAILED);
             assertThat(saved.getBatchJobExecutionId()).isEqualTo(7L);
             assertThat(saved.getReason()).isEqualTo("x");
             assertThat(saved.getExceptionClass()).isEqualTo(IllegalStateException.class.getName());
             assertThat(saved.getBusinessDate()).isEqualTo(LocalDate.of(2026, 12, 1));
             assertThat(saved.getOccurredAt()).isEqualTo(NOW);
-            assertThat(saved.getLoanAccountId()).isNull();
+            assertThat(saved.getLoanAccountId()).isEqualTo(1L);
             assertThat(saved.getRepaymentScheduleId()).isNull();
             assertThat(saved.getCollectionRequestId()).isNull();
         }
@@ -146,7 +146,7 @@ class ProcessingFailureServiceTest {
 
             // when
             Throwable thrown = catchThrowable(() -> processingFailureService.recordJobFailed(
-                    FailureType.AUTO_DEBIT_TARGET_READ_FAILED, 7L, new IllegalStateException("x")));
+                    FailureType.AUTO_DEBIT_TARGET_READ_FAILED, null, 7L, new IllegalStateException("x")));
 
             // then
             assertThat(thrown).isNull();

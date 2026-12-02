@@ -2,6 +2,7 @@ package com.repayment.batch.listener;
 
 import com.repayment.domain.failure.service.ProcessingFailureService;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
+import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.global.code.FailureType;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *   <li>skip: skip해도 Job은 완료되므로, 그 대출을 그 건만 건너뜀으로 기록한다.</li>
- *   <li>Step 실패: 마지막으로 실패한 단계를 실패 지점으로 Job 실패를 기록한다.</li>
+ *   <li>Step 실패: 마지막으로 실패한 단계를 실패 지점으로, 그때 처리하던 대출과 함께 Job 실패를 기록한다.</li>
  * </ul>
  * 마지막으로 실패한 단계는 Step 실행마다 따로 세야 하므로 Step 범위로 둔다.
  * Writer는 Job을 멈춰야 할 때만 예외를 던지고, 그 원인이 응답 없음이면 집금 결과 미확정, 아니면 상환 요청 실패다.
@@ -37,24 +38,28 @@ public class AutoDebitRepaymentFailureListener implements StepExecutionListener,
     private final ProcessingFailureService processingFailureService;
 
     private FailureType lastFailureType;
+    private Long lastFailedLoanAccountId;
     private Throwable lastFailure;
 
     @Override
     public void onReadError(Exception ex) {
-        remember(FailureType.AUTO_DEBIT_TARGET_READ_FAILED, ex);
+        remember(FailureType.AUTO_DEBIT_TARGET_READ_FAILED, null, ex);
     }
 
     @Override
     public void onProcessError(Long loanAccountId, Exception e) {
-        remember(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED, e);
+        remember(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED, loanAccountId, e);
     }
 
     @Override
     public void onWriteError(Exception exception, Chunk<? extends AutoDebitTargetResponse> items) {
         Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+        Long loanAccountId = exception instanceof AutoDebitRepaymentAbortedException aborted
+                ? aborted.getLoanAccountId()
+                : null;
         remember(cause instanceof CollectionResultPendingException
                 ? FailureType.COLLECTION_RESULT_PENDING
-                : FailureType.REPAYMENT_REQUEST_FAILED, cause);
+                : FailureType.REPAYMENT_REQUEST_FAILED, loanAccountId, cause);
     }
 
     @Override
@@ -72,12 +77,14 @@ public class AutoDebitRepaymentFailureListener implements StepExecutionListener,
         Throwable cause = lastFailure != null || stepExecution.getFailureExceptions().isEmpty()
                 ? lastFailure
                 : stepExecution.getFailureExceptions().get(0);
-        processingFailureService.recordJobFailed(failureType, stepExecution.getJobExecutionId(), cause);
+        processingFailureService.recordJobFailed(failureType, lastFailedLoanAccountId, stepExecution.getJobExecutionId(),
+                cause);
         return null;
     }
 
-    private void remember(FailureType failureType, Throwable failure) {
+    private void remember(FailureType failureType, Long loanAccountId, Throwable failure) {
         lastFailureType = failureType;
+        lastFailedLoanAccountId = loanAccountId;
         lastFailure = failure;
     }
 }

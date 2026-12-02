@@ -37,7 +37,7 @@ class AutoDebitRepaymentFailureListenerTest {
     class Step_실패 {
 
         @Test
-        @DisplayName("대상 조회가 실패했으면 실행 7을 대상 조회 실패·Job 실패로 그 예외와 함께 기록한다")
+        @DisplayName("대상 조회가 실패했으면 실행 7을 대상 조회 실패·Job 실패로 대출 없이 그 예외와 함께 기록한다")
         void 대상_조회_실패로_기록한다() {
             // given
             DataAccessResourceFailureException failed = new DataAccessResourceFailureException("DB 서버 중단");
@@ -48,11 +48,11 @@ class AutoDebitRepaymentFailureListenerTest {
 
             // then
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.AUTO_DEBIT_TARGET_READ_FAILED, JOB_EXECUTION_ID, failed);
+                    .recordJobFailed(FailureType.AUTO_DEBIT_TARGET_READ_FAILED, null, JOB_EXECUTION_ID, failed);
         }
 
         @Test
-        @DisplayName("갚을 금액 계산이 실패했으면 갚을 금액 계산 실패·Job 실패로 기록한다")
+        @DisplayName("대출 1의 갚을 금액 계산이 실패했으면 갚을 금액 계산 실패·Job 실패·대출 1로 기록한다")
         void 갚을_금액_계산_실패로_기록한다() {
             // given
             DataAccessResourceFailureException failed = new DataAccessResourceFailureException("DB 서버 중단");
@@ -63,11 +63,11 @@ class AutoDebitRepaymentFailureListenerTest {
 
             // then
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED, JOB_EXECUTION_ID, failed);
+                    .recordJobFailed(FailureType.REPAYABLE_AMOUNT_CALCULATION_FAILED, 1L, JOB_EXECUTION_ID, failed);
         }
 
         @Test
-        @DisplayName("Writer가 응답 없음을 원인으로 중단 예외를 던졌으면 집금 결과 미확정·Job 실패로 그 원인 예외와 함께 기록한다")
+        @DisplayName("Writer가 대출 3에서 응답 없음을 원인으로 중단 예외를 던졌으면 집금 결과 미확정·Job 실패·대출 3으로 그 원인 예외와 함께 기록한다")
         void 응답_없음으로_중단되면_집금_결과_미확정으로_기록한다() {
             // given
             CollectionResultPendingException pending = new CollectionResultPendingException("20261201000003");
@@ -78,11 +78,11 @@ class AutoDebitRepaymentFailureListenerTest {
 
             // then
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.COLLECTION_RESULT_PENDING, JOB_EXECUTION_ID, pending);
+                    .recordJobFailed(FailureType.COLLECTION_RESULT_PENDING, 3L, JOB_EXECUTION_ID, pending);
         }
 
         @Test
-        @DisplayName("Writer가 커넥션 획득 실패를 원인으로 중단 예외를 던졌으면 상환 요청 실패·Job 실패로 기록한다")
+        @DisplayName("Writer가 대출 1에서 커넥션 획득 실패를 원인으로 중단 예외를 던졌으면 상환 요청 실패·Job 실패·대출 1로 기록한다")
         void DB_오류로_중단되면_상환_요청_실패로_기록한다() {
             // given
             CannotCreateTransactionException failed = new CannotCreateTransactionException("커넥션 획득 실패");
@@ -93,11 +93,11 @@ class AutoDebitRepaymentFailureListenerTest {
 
             // then
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.REPAYMENT_REQUEST_FAILED, JOB_EXECUTION_ID, failed);
+                    .recordJobFailed(FailureType.REPAYMENT_REQUEST_FAILED, 1L, JOB_EXECUTION_ID, failed);
         }
 
         @Test
-        @DisplayName("받은 실패 없이 실패했으면 배치 중단·Job 실패로 Step의 실패 예외와 함께 기록한다")
+        @DisplayName("받은 실패 없이 실패했으면 배치 중단·Job 실패로 대출 없이 Step의 실패 예외와 함께 기록한다")
         void 받은_실패가_없으면_배치_중단으로_기록한다() {
             // given
             StepExecution stepExecution = stepExecution(BatchStatus.FAILED);
@@ -109,7 +109,7 @@ class AutoDebitRepaymentFailureListenerTest {
 
             // then
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.BATCH_ABORTED, JOB_EXECUTION_ID, failed);
+                    .recordJobFailed(FailureType.BATCH_ABORTED, null, JOB_EXECUTION_ID, failed);
         }
     }
 

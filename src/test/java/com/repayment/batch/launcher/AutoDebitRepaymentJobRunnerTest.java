@@ -127,7 +127,7 @@ class AutoDebitRepaymentJobRunnerTest {
             // then
             assertThat(thrown).isInstanceOf(AutoDebitRepaymentFailedException.class).hasCause(cause);
             then(processingFailureService).should()
-                    .recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, cause);
+                    .recordJobFailed(FailureType.AUTO_DEBIT_JOB_LAUNCH_FAILED, null, null, cause);
         }
     }
 
