@@ -22,11 +22,12 @@
 | 납부 | `repayment` | 상환 1건 |
 | | `repayment_allocation` | 충당 상세 (상환 1건이 대상 하나에 충당한 금액) |
 | 일마감 | `daily_closing` | 일마감 실행 기록 |
+| 자동 이체 상환 | `auto_debit_repayment_job_failure` | 자동 이체 상환 Job 실패 |
 
-코드성 테이블 9개: `interest_type`, `repayment_method`, `loan_status`, `repayment_schedule_status`,
-`loan_judgment_status`, `delinquency_status`, `repayment_channel`, `daily_closing_status`, `repayment_target_type`
+코드성 테이블 10개: `interest_type`, `repayment_method`, `loan_status`, `repayment_schedule_status`,
+`loan_judgment_status`, `delinquency_status`, `repayment_channel`, `daily_closing_status`, `repayment_target_type`, `auto_debit_repayment_failure_point`
 
-- 코드성 테이블의 id는 enum과 1:1로 대응한다. 초기 데이터는 `V1__code_table_data.sql`에 있고, `repayment_target_type`은 `V8__merge_repayment_allocation.sql`에 있다.
+- 코드성 테이블의 id는 enum과 1:1로 대응한다. 초기 데이터는 `V1__code_table_data.sql`에 있고, `repayment_target_type`은 `V8__merge_repayment_allocation.sql`, `auto_debit_repayment_failure_point`는 `V17__add_auto_debit_repayment_job_failure.sql`에 있다.
 - `loan_judgment_status`의 id는 판정 번호와 같다. 십의 자리는 상환 방법(1 만기일시, 2 분할상환), 일의 자리는 단계(1 회차 연체, 2 기한이익상실, 3 기한이익상실 ❻항)이고, 한 자리는 상환 방법과 상관없는 상태다(0 정상, 1 만기 경과 미상환, 2 완제).
 - Spring Batch 메타 테이블(`BATCH_*` 9개)은 `V2__spring_batch_schema.sql`이 만든다.
 
@@ -46,6 +47,7 @@ erDiagram
     loan_maturity_overdue ||--o{ maturity_overdue_daily_charge : ""
     loan_account ||--o{ repayment : "납부"
     repayment ||--o{ repayment_allocation : "충당"
+    loan_account |o--o{ auto_debit_repayment_job_failure : ""
 ```
 
 - 관계선이 없는 테이블: `base_rate_history`, `daily_closing`

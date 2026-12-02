@@ -7,7 +7,7 @@
 
 ## 코드성 테이블
 
-10개 모두 구조가 같다. id는 enum과 1:1이므로 AUTO_INCREMENT를 쓰지 않는다.
+모두 구조가 같다. id는 enum과 1:1이므로 AUTO_INCREMENT를 쓰지 않는다.
 
 | No. | 컬럼 영문명 | 데이터 타입 | 제약조건 | NULL | 비고 |
 |---|---|---|---|---|---|
@@ -24,6 +24,7 @@
 | delinquency_status | 연체금 상태 | 1 진행중, 2 해소 |
 | repayment_channel | 상환 채널 | 1 고객 상환, 2 자동 상환 |
 | daily_closing_status | 일마감 상태 | 1 진행중, 2 완료, 3 실패 |
+| auto_debit_repayment_failure_point | 자동 이체 상환 실패 지점 | 1 대상 조회, 2 갚을 금액 계산, 3 상환 요청, 4 집금 결과 미확정, 5 알 수 없음 |
 | repayment_target_type | 충당 대상 종류 | 1 회차 연체금, 2 회차 이자, 3 회차 원금, 11 기한이익상실 옮긴 연체금, 12 기한이익상실 하루 연체금, 13 기한이익상실 옮긴 이자, 14 기한이익상실 하루 약정이자, 15 기한이익상실 옮긴 밀린 원금, 16 기한이익상실 나머지 원금, 21 만기 경과 옮긴 연체금, 22 만기 경과 하루 연체금, 23 만기 경과 옮긴 이자, 24 만기 경과 원금잔액 |
 
 ---
@@ -236,7 +237,7 @@
 
 ---
 
-## 일마감·처리 실패
+## 일마감
 
 ### 일마감 (daily_closing)
 
@@ -246,6 +247,24 @@
 | 2 | 상태 | daily_closing_status_id | INT | FK | N | | 진행중·완료·실패 |
 | 3 | 시작 일시 | started_at | DATETIME | | N | | |
 | 4 | 종료 일시 | finished_at | DATETIME | | Y | | |
+
+---
+
+## 자동 이체 상환
+
+### 자동 이체 상환 Job 실패 (auto_debit_repayment_job_failure)
+
+멈춘 배치 실행 1번에 1행이다. 원인과 재시작 위치는 Spring Batch 메타 테이블에서 본다. 해결되면 `resolved_at`·`resolution_note`만 채운다.
+
+| No. | 컬럼 한글명 | 컬럼 영문명 | 데이터 타입 | 제약조건 | NULL | 기본값 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 1 | Job 실패ID | auto_debit_repayment_job_failure_id | BIGINT | PK | N | AUTO_INCREMENT | |
+| 2 | 배치 실행ID | batch_job_execution_id | BIGINT | UQ | N | | BATCH_JOB_EXECUTION 참조(FK 없음) |
+| 3 | 기준일 | business_date | DATE | | N | | |
+| 4 | 실패 지점 | auto_debit_repayment_failure_point_id | INT | FK | N | | |
+| 5 | 대출계좌ID | loan_account_id | BIGINT | FK | Y | | 처리하던 대출. 대상 조회·알 수 없음이면 NULL |
+| 6 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
+| 7 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
 
 ---
 
