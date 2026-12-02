@@ -115,8 +115,8 @@ class AutoDebitRepaymentJobFailureListenerTest {
         }
 
         @Test
-        @DisplayName("대출 1의 갚을 금액 계산이 실패한 뒤 chunk가 커밋되었으면 지난 실패를 지우고 알 수 없음·대출 없음으로 남긴다")
-        void 커밋된_chunk의_실패는_남기지_않는다() {
+        @DisplayName("대출 1의 갚을 금액 계산이 실패한 뒤 chunk 처리를 마쳤으면 지난 실패를 지우고 알 수 없음·대출 없음으로 남긴다")
+        void 처리를_마친_chunk의_실패는_남기지_않는다() {
             // given
             listener.onProcessError(1L, new DataAccessResourceFailureException("DB 서버 중단"));
             listener.afterChunk(null);
