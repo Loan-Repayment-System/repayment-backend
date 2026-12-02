@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.repayment.domain.repayment.mapper.AutoDebitRepaymentJobFailureMapper">
+
+    <!-- 해결 일시·해결 메모는 해결할 때 채우므로 넣지 않는다. -->
+    <insert id="insertJobFailure">
+        INSERT INTO auto_debit_repayment_job_failure (batch_job_execution_id, business_date,
+                                                      auto_debit_repayment_failure_point_id, loan_account_id)
+        VALUES (#{batchJobExecutionId}, #{businessDate}, #{failurePoint}, #{loanAccountId})
+    </insert>
+</mapper>

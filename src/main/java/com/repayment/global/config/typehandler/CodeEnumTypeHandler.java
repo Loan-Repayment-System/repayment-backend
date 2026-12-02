@@ -1,5 +1,6 @@
 package com.repayment.global.config.typehandler;
 
+import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
 import com.repayment.global.code.CodeEnum;
 import com.repayment.global.code.CollectionRequestStatus;
 import com.repayment.global.code.DailyClosingStatus;
@@ -34,7 +35,8 @@ import java.sql.SQLException;
         RepaymentChannel.class,
         DailyClosingStatus.class,
         RepaymentTargetType.class,
-        CollectionRequestStatus.class
+        CollectionRequestStatus.class,
+        AutoDebitRepaymentFailurePoint.class
 })
 public class CodeEnumTypeHandler<E extends Enum<E> & CodeEnum> extends BaseTypeHandler<E> {
 

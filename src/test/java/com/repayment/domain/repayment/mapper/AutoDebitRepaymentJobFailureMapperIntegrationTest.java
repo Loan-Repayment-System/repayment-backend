@@ -1,0 +1,113 @@
+package com.repayment.domain.repayment.mapper;
+
+import com.repayment.TestcontainersConfig;
+import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+@SpringBootTest
+@Import(TestcontainersConfig.class)
+@ActiveProfiles("test")
+@Transactional
+@DisplayName("자동 이체 상환 Job 실패 매퍼")
+class AutoDebitRepaymentJobFailureMapperIntegrationTest {
+
+    private static final long JOB_EXECUTION_ID = 7L;
+    private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 1);
+
+    @Autowired
+    private AutoDebitRepaymentJobFailureMapper autoDebitRepaymentJobFailureMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    private long loanAccountId;
+
+    @BeforeEach
+    void setUp() {
+        long memberId = insert("INSERT INTO member (login_id, password, name) VALUES ('job-failure-test', 'pw', '테스트')");
+        long productId = insert("INSERT INTO loan_product (interest_type_id, repayment_method_id, name, additional_rate) "
+                + "VALUES (1, 2, '테스트 상품', 1.5)");
+        long contractId = insert("INSERT INTO loan_contract (loan_product_id, member_id, contract_date, maturity_date, "
+                + "contract_principal, contract_additional_rate, contract_base_rate, total_installments) "
+                + "VALUES (?, ?, '2026-01-10', '2027-01-10', 10000000, 1.5, 4.5, 12)", productId, memberId);
+        loanAccountId = insert("INSERT INTO loan_account (loan_contract_id, repayment_bank_code, repayment_account_no, "
+                + "account_no, loan_status_id, loan_principal_balance, monthly_payment_day) "
+                + "VALUES (?, '999', '200-000-000001', '900-000-000501', 1, 10000000, 10)", contractId);
+    }
+
+    @Nested
+    @DisplayName("Job 실패를 저장할 때")
+    class Job_실패_저장 {
+
+        @Test
+        @DisplayName("(실행 7, 12/1, 갚을 금액 계산, 대출)을 넣으면 그 값 그대로 1행이 생기고 실패 지점 id는 2, 해결 일시·해결 메모는 NULL이다")
+        void 넘긴_값_그대로_1행을_넣는다() {
+            // when
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION, loanAccountId);
+
+            // then
+            Map<String, Object> row = findRow(JOB_EXECUTION_ID);
+            assertThat(row.get("business_date").toString()).isEqualTo("2026-12-01");
+            assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(2);
+            assertThat(((Number) row.get("loan_account_id")).longValue()).isEqualTo(loanAccountId);
+            assertThat(row.get("resolved_at")).isNull();
+            assertThat(row.get("resolution_note")).isNull();
+        }
+
+        @Test
+        @DisplayName("대출 없이 (실행 7, 12/1, 대상 조회)를 넣으면 1행이 생기고 대출은 NULL이다")
+        void 대출_없이도_넣는다() {
+            // when
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+
+            // then
+            Map<String, Object> row = findRow(JOB_EXECUTION_ID);
+            assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(1);
+            assertThat(row.get("loan_account_id")).isNull();
+        }
+
+        @Test
+        @DisplayName("실행 7을 이미 저장했으면 실행 7을 다시 넣을 때 유니크 키에 걸려 DuplicateKeyException이 난다")
+        void 같은_실행을_다시_넣으면_예외가_난다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+
+            // when
+            Throwable thrown = catchThrowable(() -> autoDebitRepaymentJobFailureMapper.insertJobFailure(
+                    JOB_EXECUTION_ID, BUSINESS_DATE, AutoDebitRepaymentFailurePoint.UNKNOWN, null));
+
+            // then
+            assertThat(thrown).isInstanceOf(DuplicateKeyException.class);
+        }
+    }
+
+    private Map<String, Object> findRow(long batchJobExecutionId) {
+        return jdbcTemplate.queryForMap("SELECT business_date, auto_debit_repayment_failure_point_id, loan_account_id, "
+                + "resolved_at, resolution_note FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = ?",
+                batchJobExecutionId);
+    }
+
+    private long insert(String sql, Object... args) {
+        jdbcTemplate.update(sql, args);
+        return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+}
