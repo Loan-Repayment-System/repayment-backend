@@ -1,13 +1,19 @@
 package com.repayment.batch.job;
 
+import com.repayment.batch.listener.AutoDebitRepaymentJobFailureListener;
 import com.repayment.batch.listener.AutoDebitRepaymentSkipListener;
 import com.repayment.batch.processor.AutoDebitRepaymentProcessor;
 import com.repayment.batch.writer.AutoDebitRepaymentWriter;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.global.exception.DataInconsistencyException;
 import com.repayment.global.util.TransientDatabaseErrors;
+import org.springframework.batch.core.ChunkListener;
+import org.springframework.batch.core.ItemProcessListener;
+import org.springframework.batch.core.ItemReadListener;
+import org.springframework.batch.core.ItemWriteListener;
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecutionListener;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.FaultTolerantStepBuilder;
@@ -52,7 +58,8 @@ public class AutoDebitRepaymentJobConfig {
                                        JdbcPagingItemReader<Long> autoDebitRepaymentTargetReader,
                                        AutoDebitRepaymentProcessor autoDebitRepaymentProcessor,
                                        AutoDebitRepaymentWriter autoDebitRepaymentWriter,
-                                       AutoDebitRepaymentSkipListener autoDebitRepaymentSkipListener) {
+                                       AutoDebitRepaymentSkipListener autoDebitRepaymentSkipListener,
+                                       AutoDebitRepaymentJobFailureListener autoDebitRepaymentJobFailureListener) {
         ExponentialBackOffPolicy backOffPolicy = new ExponentialBackOffPolicy();
         backOffPolicy.setInitialInterval(INITIAL_BACKOFF_MILLIS);
         backOffPolicy.setMultiplier(BACKOFF_MULTIPLIER);
@@ -72,6 +79,11 @@ public class AutoDebitRepaymentJobConfig {
                 .skip(DataInconsistencyException.class)
                 .skipLimit(SKIP_LIMIT)
                 .listener(autoDebitRepaymentSkipListener)
+                .listener((StepExecutionListener) autoDebitRepaymentJobFailureListener)
+                .listener((ChunkListener) autoDebitRepaymentJobFailureListener)
+                .listener((ItemReadListener<Long>) autoDebitRepaymentJobFailureListener)
+                .listener((ItemProcessListener<Long, AutoDebitTargetResponse>) autoDebitRepaymentJobFailureListener)
+                .listener((ItemWriteListener<AutoDebitTargetResponse>) autoDebitRepaymentJobFailureListener)
                 .build();
     }
 }
