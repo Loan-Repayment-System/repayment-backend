@@ -5,6 +5,7 @@ import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyComplet
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyRunningException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentExecutionNotFoundException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentFailedException;
+import com.repayment.domain.repayment.exception.AutoDebitRepaymentPastBusinessDateException;
 import com.repayment.domain.repayment.mapper.AutoDebitRepaymentJobFailureMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +49,9 @@ class AutoDebitRepaymentJobRunnerTest {
 
     // 서울 2026-10-17 09:00 = UTC 2026-10-17 00:00
     private static final Clock NINE_IN_SEOUL = Clock.fixed(Instant.parse("2026-10-17T00:00:00Z"), ZoneId.of("Asia/Seoul"));
+
+    // 서울 2026-10-17 00:00 = UTC 2026-10-16 15:00
+    private static final Clock MIDNIGHT_IN_SEOUL = Clock.fixed(Instant.parse("2026-10-16T15:00:00Z"), ZoneId.of("Asia/Seoul"));
 
     private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 10, 17);
 
@@ -301,6 +305,52 @@ class AutoDebitRepaymentJobRunnerTest {
 
             // then
             assertThat(thrown).isInstanceOf(AutoDebitRepaymentExecutionNotFoundException.class);
+            then(jobLauncher).shouldHaveNoInteractions();
+        }
+    }
+
+    @Nested
+    @DisplayName("재시작할 JobExecution 6의 기준일이 10/16으로 지났을 때")
+    class 재시작할_JobExecution의_기준일이_지남 {
+
+        private static final JobParameters PAST_PARAMETERS = new JobParametersBuilder()
+                .addLocalDate("businessDate", LocalDate.of(2026, 10, 16))
+                .addLocalDateTime("requestedAt", LocalDateTime.of(2026, 10, 16, 16, 0))
+                .toJobParameters();
+
+        @BeforeEach
+        void setUp() {
+            given(autoDebitRepaymentJob.getName()).willReturn("autoDebitRepaymentJob");
+            given(jobExplorer.getJobExecution(6L)).willReturn(
+                    new JobExecution(new JobInstance(2L, "autoDebitRepaymentJob"), 6L, PAST_PARAMETERS));
+        }
+
+        @Test
+        @DisplayName("오늘이 10/17 09:00이면 기준일이 지났다는 예외를 던지고 Job을 실행하지 않는다")
+        void 지난_기준일이면_거부한다() {
+            // given
+            AutoDebitRepaymentJobRunner runner = newRunner();
+
+            // when
+            Throwable thrown = catchThrowable(() -> runner.restartManually(6L));
+
+            // then
+            assertThat(thrown).isInstanceOf(AutoDebitRepaymentPastBusinessDateException.class);
+            then(jobLauncher).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("오늘이 10/17 00:00(자정 직후)이어도 기준일이 지났다는 예외를 던지고 Job을 실행하지 않는다")
+        void 자정이_지나면_지난_기준일로_본다() {
+            // given
+            AutoDebitRepaymentJobRunner runner = new AutoDebitRepaymentJobRunner(jobLauncher, autoDebitRepaymentJob,
+                    jobExplorer, autoDebitRepaymentJobFailureMapper, MIDNIGHT_IN_SEOUL);
+
+            // when
+            Throwable thrown = catchThrowable(() -> runner.restartManually(6L));
+
+            // then
+            assertThat(thrown).isInstanceOf(AutoDebitRepaymentPastBusinessDateException.class);
             then(jobLauncher).shouldHaveNoInteractions();
         }
     }
