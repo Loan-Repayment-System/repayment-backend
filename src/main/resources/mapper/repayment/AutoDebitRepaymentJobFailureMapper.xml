@@ -8,4 +8,25 @@
                                                       auto_debit_repayment_failure_point_id, loan_account_id)
         VALUES (#{batchJobExecutionId}, #{businessDate}, #{failurePoint}, #{loanAccountId})
     </insert>
+
+    <!-- 이미 해결한 행은 덮어쓰지 않는다. -->
+    <update id="updateResolvedByBatchJobExecutionIds">
+        UPDATE auto_debit_repayment_job_failure
+        SET resolved_at     = #{resolvedAt},
+            resolution_note = #{resolutionNote}
+        WHERE batch_job_execution_id IN
+        <foreach collection="batchJobExecutionIds" item="batchJobExecutionId" open="(" separator="," close=")">
+            #{batchJobExecutionId}
+        </foreach>
+          AND resolved_at IS NULL
+    </update>
+
+    <!-- 이미 해결한 행은 덮어쓰지 않는다. -->
+    <update id="updateResolvedById">
+        UPDATE auto_debit_repayment_job_failure
+        SET resolved_at     = #{resolvedAt},
+            resolution_note = #{resolutionNote}
+        WHERE auto_debit_repayment_job_failure_id = #{autoDebitRepaymentJobFailureId}
+          AND resolved_at IS NULL
+    </update>
 </mapper>
