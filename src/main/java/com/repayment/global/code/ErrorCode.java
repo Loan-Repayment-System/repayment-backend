@@ -77,6 +77,8 @@ public enum ErrorCode {
     AUTO_DEBIT_REPAYMENT_ALREADY_COMPLETED(HttpStatus.CONFLICT, "이미 완료된 자동 이체 상환 실행이라 재시작할 수 없습니다."),
     AUTO_DEBIT_REPAYMENT_ALREADY_RUNNING(HttpStatus.CONFLICT, "자동 이체 상환이 아직 실행 중이라 재시작할 수 없습니다."),
     AUTO_DEBIT_REPAYMENT_PAST_BUSINESS_DATE(HttpStatus.UNPROCESSABLE_ENTITY, "기준일이 지난 자동 이체 상환 실행은 재시작할 수 없습니다."),
+    AUTO_DEBIT_REPAYMENT_JOB_FAILURE_NOT_FOUND(HttpStatus.NOT_FOUND, "자동 이체 상환 Job 실패 기록을 찾지 못했습니다."),
+    AUTO_DEBIT_REPAYMENT_JOB_FAILURE_ALREADY_RESOLVED(HttpStatus.CONFLICT, "이미 해결된 자동 이체 상환 Job 실패 기록입니다."),
     ;
 
     private final HttpStatus status;
