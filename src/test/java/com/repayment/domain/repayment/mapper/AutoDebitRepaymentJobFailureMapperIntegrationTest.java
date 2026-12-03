@@ -105,6 +105,36 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
     }
 
     @Nested
+    @DisplayName("Job 실패 기록 ID로 있는지 확인할 때")
+    class Job_실패_기록_ID로_확인 {
+
+        @Test
+        @DisplayName("1행을 저장했으면 그 ID로 확인할 때 true다")
+        void 있으면_true다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
+
+            // when
+            boolean exists = autoDebitRepaymentJobFailureMapper.existsById(jobFailureId);
+
+            // then
+            assertThat(exists).isTrue();
+        }
+
+        @Test
+        @DisplayName("행이 없으면 ID 999999로 확인할 때 false다")
+        void 없으면_false다() {
+            // when
+            boolean exists = autoDebitRepaymentJobFailureMapper.existsById(999_999L);
+
+            // then
+            assertThat(exists).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("JobExecution ID 목록으로 해결 표시할 때")
     class JobExecution_ID_목록으로_해결_표시 {
 
