@@ -73,6 +73,9 @@ public enum ErrorCode {
     COLLECTION_REQUEST_NOT_COLLECTED(HttpStatus.INTERNAL_SERVER_ERROR, "집금 완료 상태가 아닌 집금 요청입니다."),
     AUTO_DEBIT_REPAYMENT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "자동 이체 상환을 완료하지 못했습니다."),
     AUTO_DEBIT_REPAYMENT_ABORTED(HttpStatus.INTERNAL_SERVER_ERROR, "DB 장애나 펌뱅킹 응답 없음으로 자동 이체 상환을 중단했습니다."),
+    AUTO_DEBIT_REPAYMENT_EXECUTION_NOT_FOUND(HttpStatus.NOT_FOUND, "재시작할 자동 이체 상환 실행을 찾지 못했습니다."),
+    AUTO_DEBIT_REPAYMENT_ALREADY_COMPLETED(HttpStatus.CONFLICT, "이미 완료된 자동 이체 상환 실행이라 재시작할 수 없습니다."),
+    AUTO_DEBIT_REPAYMENT_ALREADY_RUNNING(HttpStatus.CONFLICT, "자동 이체 상환이 아직 실행 중이라 재시작할 수 없습니다."),
     ;
 
     private final HttpStatus status;
