@@ -9,6 +9,12 @@
         VALUES (#{batchJobExecutionId}, #{businessDate}, #{failurePoint}, #{loanAccountId})
     </insert>
 
+    <select id="existsById" resultType="boolean">
+        SELECT EXISTS (SELECT 1
+                       FROM auto_debit_repayment_job_failure
+                       WHERE auto_debit_repayment_job_failure_id = #{autoDebitRepaymentJobFailureId})
+    </select>
+
     <!-- 이미 해결한 행은 덮어쓰지 않는다. -->
     <update id="updateResolvedByBatchJobExecutionIds">
         UPDATE auto_debit_repayment_job_failure

@@ -16,6 +16,8 @@ public interface AutoDebitRepaymentJobFailureMapper {
                          @Param("failurePoint") AutoDebitRepaymentFailurePoint failurePoint,
                          @Param("loanAccountId") Long loanAccountId);
 
+    boolean existsById(Long autoDebitRepaymentJobFailureId);
+
     // 빈 목록은 받지 않는다. IN ()이 되어 SQL이 깨진다.
     int updateResolvedByBatchJobExecutionIds(@Param("batchJobExecutionIds") List<Long> batchJobExecutionIds,
                                              @Param("resolvedAt") LocalDateTime resolvedAt,
