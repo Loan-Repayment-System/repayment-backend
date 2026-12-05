@@ -15,6 +15,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +31,8 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
 
     private static final long JOB_EXECUTION_ID = 7L;
     private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 1);
+    private static final LocalDateTime RESOLVED_AT = LocalDateTime.of(2026, 12, 1, 10, 30, 0);
+    private static final LocalDateTime EARLIER_RESOLVED_AT = LocalDateTime.of(2026, 12, 1, 9, 50, 0);
 
     @Autowired
     private AutoDebitRepaymentJobFailureMapper autoDebitRepaymentJobFailureMapper;
@@ -98,6 +102,105 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
             // then
             assertThat(thrown).isInstanceOf(DuplicateKeyException.class);
         }
+    }
+
+    @Nested
+    @DisplayName("JobExecution ID 목록으로 해결 표시할 때")
+    class JobExecution_ID_목록으로_해결_표시 {
+
+        @Test
+        @DisplayName("실행 7, 8, 10이 미해결이면 [7, 8]로 해결 표시할 때 7·8만 해결 일시·메모가 채워지고 2를 돌려준다")
+        void 목록에_있는_실행만_해결_표시한다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(8L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(10L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+
+            // when
+            int updated = autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
+                    List.of(7L, 8L), RESOLVED_AT, "재시작 완료 jobExecutionId=9");
+
+            // then
+            assertThat(updated).isEqualTo(2);
+            assertThat(List.of(findRow(7L), findRow(8L))).allSatisfy(row -> {
+                assertThat(row.get("resolved_at")).isEqualTo(RESOLVED_AT);
+                assertThat(row.get("resolution_note")).isEqualTo("재시작 완료 jobExecutionId=9");
+            });
+            assertThat(findRow(10L).get("resolved_at")).isNull();
+            assertThat(findRow(10L).get("resolution_note")).isNull();
+        }
+
+        @Test
+        @DisplayName("실행 7이 이미 해결됐으면 [7]로 해결 표시해도 기존 해결 일시·메모가 그대로이고 0을 돌려준다")
+        void 이미_해결한_행은_덮어쓰지_않는다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
+                    List.of(7L), EARLIER_RESOLVED_AT, "담당자 확인");
+
+            // when
+            int updated = autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
+                    List.of(7L), RESOLVED_AT, "재시작 완료 jobExecutionId=9");
+
+            // then
+            assertThat(updated).isZero();
+            Map<String, Object> row = findRow(7L);
+            assertThat(row.get("resolved_at")).isEqualTo(EARLIER_RESOLVED_AT);
+            assertThat(row.get("resolution_note")).isEqualTo("담당자 확인");
+        }
+    }
+
+    @Nested
+    @DisplayName("Job 실패 기록 ID로 해결 표시할 때")
+    class Job_실패_기록_ID로_해결_표시 {
+
+        @Test
+        @DisplayName("미해결 행이면 그 ID로 해결 표시할 때 해결 일시·메모가 채워지고 1을 돌려준다")
+        void 미해결_행을_해결_표시한다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
+
+            // when
+            int updated = autoDebitRepaymentJobFailureMapper.updateResolvedById(
+                    jobFailureId, RESOLVED_AT, "13:00 정시 실행이 처리");
+
+            // then
+            assertThat(updated).isEqualTo(1);
+            Map<String, Object> row = findRow(JOB_EXECUTION_ID);
+            assertThat(row.get("resolved_at")).isEqualTo(RESOLVED_AT);
+            assertThat(row.get("resolution_note")).isEqualTo("13:00 정시 실행이 처리");
+        }
+
+        @Test
+        @DisplayName("이미 해결된 행이면 그 ID로 해결 표시해도 기존 해결 일시·메모가 그대로이고 0을 돌려준다")
+        void 이미_해결한_행은_덮어쓰지_않는다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+            long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
+            autoDebitRepaymentJobFailureMapper.updateResolvedById(jobFailureId, EARLIER_RESOLVED_AT, "담당자 확인");
+
+            // when
+            int updated = autoDebitRepaymentJobFailureMapper.updateResolvedById(
+                    jobFailureId, RESOLVED_AT, "13:00 정시 실행이 처리");
+
+            // then
+            assertThat(updated).isZero();
+            Map<String, Object> row = findRow(JOB_EXECUTION_ID);
+            assertThat(row.get("resolved_at")).isEqualTo(EARLIER_RESOLVED_AT);
+            assertThat(row.get("resolution_note")).isEqualTo("담당자 확인");
+        }
+    }
+
+    private long findJobFailureId(long batchJobExecutionId) {
+        return jdbcTemplate.queryForObject("SELECT auto_debit_repayment_job_failure_id "
+                + "FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = ?", Long.class, batchJobExecutionId);
     }
 
     private Map<String, Object> findRow(long batchJobExecutionId) {
