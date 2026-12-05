@@ -5,6 +5,7 @@ import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyComplet
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyRunningException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentExecutionNotFoundException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentFailedException;
+import com.repayment.domain.repayment.exception.AutoDebitRepaymentPastBusinessDateException;
 import com.repayment.domain.repayment.mapper.AutoDebitRepaymentJobFailureMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,6 +67,7 @@ public class AutoDebitRepaymentJobRunner {
 
     /**
      * 수동 재시작용. 완료되면 같은 JobInstance의 Job 실패 기록을 모두 해결 표시한다.
+     * 기준일이 오늘인 실행만 재시작한다. Reader는 기준일로, 상환은 오늘로 계산해 지난 기준일이면 두 날짜가 어긋난다.
      * JobOperator.restart는 Job을 JobRegistry에 따로 등록해야 해서, 같은 일을 하는 JobLauncher.run을 쓴다.
      */
     public AutoDebitRepaymentRunResponse restartManually(Long jobExecutionId) {
@@ -75,6 +77,9 @@ public class AutoDebitRepaymentJobRunner {
         }
         JobParameters parameters = failed.getJobParameters();
         LocalDate businessDate = parameters.getLocalDate("businessDate");
+        if (!businessDate.equals(LocalDate.now(clock))) {
+            throw new AutoDebitRepaymentPastBusinessDateException(jobExecutionId, businessDate);
+        }
         JobExecution execution;
         try {
             execution = jobLauncher.run(autoDebitRepaymentJob, parameters);
