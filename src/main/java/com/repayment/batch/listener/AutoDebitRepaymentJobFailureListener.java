@@ -24,7 +24,7 @@ import java.time.LocalDate;
 
 /**
  * 자동 이체 상환 Step이 실패로 끝나면, 담당자가 해결하고 다시 실행하도록 Job 실패를 남긴다.
- * 실패 지점과 처리하던 대출은 마지막으로 실패한 단계에서 정한다. 그 뒤 chunk 처리를 마치면 지난 실패는 지운다.
+ * 실패 지점은 마지막으로 실패한 단계에서 정한다. 그 뒤 chunk 처리를 마치면 지난 실패는 지운다.
  * 실패를 Step 실행마다 따로 기억해야 하므로 Step 범위로 둔다.
  */
 @Slf4j
@@ -38,16 +38,15 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
     private final AutoDebitRepaymentJobFailureMapper autoDebitRepaymentJobFailureMapper;
 
     private AutoDebitRepaymentFailurePoint failurePoint;
-    private Long failedLoanAccountId;
 
     @Override
     public void onReadError(Exception ex) {
-        remember(AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+        failurePoint = AutoDebitRepaymentFailurePoint.TARGET_READ;
     }
 
     @Override
     public void onProcessError(Long loanAccountId, Exception e) {
-        remember(AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION, loanAccountId);
+        failurePoint = AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION;
     }
 
     // Writer는 Job을 멈춰야 할 때만 중단 예외를 던지고, 그 밖의 예외는 던지지 않는다.
@@ -56,15 +55,15 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
     public void onWriteError(Exception exception, Chunk<? extends AutoDebitTargetResponse> items) {
         AutoDebitRepaymentAbortedException aborted = (AutoDebitRepaymentAbortedException) exception;
         if (aborted.getCause() instanceof CollectionResultPendingException) {
-            remember(AutoDebitRepaymentFailurePoint.COLLECTION_RESULT_PENDING, aborted.getLoanAccountId());
+            failurePoint = AutoDebitRepaymentFailurePoint.COLLECTION_RESULT_PENDING;
         } else {
-            remember(AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST, aborted.getLoanAccountId());
+            failurePoint = AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST;
         }
     }
 
     @Override
     public void afterChunk(ChunkContext context) {
-        remember(null, null);
+        failurePoint = null;
     }
 
     // 어느 단계에서도 실패를 받지 못했으면 알 수 없음으로 남긴다.
@@ -79,16 +78,11 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
                 failurePoint == null ? AutoDebitRepaymentFailurePoint.UNKNOWN : failurePoint;
         LocalDate businessDate = stepExecution.getJobParameters().getLocalDate("businessDate");
         try {
-            autoDebitRepaymentJobFailureMapper.insertJobFailure(jobExecutionId, businessDate, point, failedLoanAccountId);
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(jobExecutionId, businessDate, point);
         } catch (RuntimeException e) {
-            log.error("자동 이체 상환 Job 실패 기록 저장 실패 jobExecutionId={} businessDate={} failurePoint={} "
-                    + "loanAccountId={}", jobExecutionId, businessDate, point, failedLoanAccountId, e);
+            log.error("자동 이체 상환 Job 실패 기록 저장 실패 jobExecutionId={} businessDate={} failurePoint={}",
+                    jobExecutionId, businessDate, point, e);
         }
         return null;
-    }
-
-    private void remember(AutoDebitRepaymentFailurePoint point, Long loanAccountId) {
-        failurePoint = point;
-        failedLoanAccountId = loanAccountId;
     }
 }

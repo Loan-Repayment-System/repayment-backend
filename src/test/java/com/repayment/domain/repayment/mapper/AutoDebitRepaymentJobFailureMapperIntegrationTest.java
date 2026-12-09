@@ -2,7 +2,6 @@ package com.repayment.domain.repayment.mapper;
 
 import com.repayment.TestcontainersConfig;
 import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -40,52 +39,23 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    private long loanAccountId;
-
-    @BeforeEach
-    void setUp() {
-        long memberId = insert("INSERT INTO member (login_id, password, name) VALUES ('job-failure-test', 'pw', '테스트')");
-        long productId = insert("INSERT INTO loan_product (interest_type_id, repayment_method_id, name, additional_rate) "
-                + "VALUES (1, 2, '테스트 상품', 1.5)");
-        long contractId = insert("INSERT INTO loan_contract (loan_product_id, member_id, contract_date, maturity_date, "
-                + "contract_principal, contract_additional_rate, contract_base_rate, total_installments) "
-                + "VALUES (?, ?, '2026-01-10', '2027-01-10', 10000000, 1.5, 4.5, 12)", productId, memberId);
-        loanAccountId = insert("INSERT INTO loan_account (loan_contract_id, repayment_bank_code, repayment_account_no, "
-                + "account_no, loan_status_id, loan_principal_balance, monthly_payment_day) "
-                + "VALUES (?, '999', '200-000-000001', '900-000-000501', 1, 10000000, 10)", contractId);
-    }
-
     @Nested
     @DisplayName("Job 실패를 저장할 때")
     class Job_실패_저장 {
 
         @Test
-        @DisplayName("(실행 7, 12/1, 갚을 금액 계산, 대출)을 넣으면 그 값 그대로 1행이 생기고 실패 지점 id는 2, 해결 일시·해결 메모는 NULL이다")
+        @DisplayName("(실행 7, 12/1, 갚을 금액 계산)을 넣으면 그 값 그대로 1행이 생기고 실패 지점 id는 2, 해결 일시·해결 메모는 NULL이다")
         void 넘긴_값_그대로_1행을_넣는다() {
             // when
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION, loanAccountId);
+                    AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION);
 
             // then
             Map<String, Object> row = findRow(JOB_EXECUTION_ID);
             assertThat(row.get("business_date").toString()).isEqualTo("2026-12-01");
             assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(2);
-            assertThat(((Number) row.get("loan_account_id")).longValue()).isEqualTo(loanAccountId);
             assertThat(row.get("resolved_at")).isNull();
             assertThat(row.get("resolution_note")).isNull();
-        }
-
-        @Test
-        @DisplayName("대출 없이 (실행 7, 12/1, 대상 조회)를 넣으면 1행이 생기고 대출은 NULL이다")
-        void 대출_없이도_넣는다() {
-            // when
-            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
-
-            // then
-            Map<String, Object> row = findRow(JOB_EXECUTION_ID);
-            assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(1);
-            assertThat(row.get("loan_account_id")).isNull();
         }
 
         @Test
@@ -93,11 +63,11 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 같은_실행을_다시_넣으면_예외가_난다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
 
             // when
             Throwable thrown = catchThrowable(() -> autoDebitRepaymentJobFailureMapper.insertJobFailure(
-                    JOB_EXECUTION_ID, BUSINESS_DATE, AutoDebitRepaymentFailurePoint.UNKNOWN, null));
+                    JOB_EXECUTION_ID, BUSINESS_DATE, AutoDebitRepaymentFailurePoint.UNKNOWN));
 
             // then
             assertThat(thrown).isInstanceOf(DuplicateKeyException.class);
@@ -113,7 +83,7 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 있으면_true다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
 
             // when
@@ -143,11 +113,11 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 목록에_있는_실행만_해결_표시한다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             autoDebitRepaymentJobFailureMapper.insertJobFailure(8L, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             autoDebitRepaymentJobFailureMapper.insertJobFailure(10L, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
 
             // when
             int updated = autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
@@ -168,7 +138,7 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 이미_해결한_행은_덮어쓰지_않는다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
                     List.of(7L), EARLIER_RESOLVED_AT, "담당자 확인");
 
@@ -193,7 +163,7 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 미해결_행을_해결_표시한다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
 
             // when
@@ -212,7 +182,7 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         void 이미_해결한_행은_덮어쓰지_않는다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ, null);
+                    AutoDebitRepaymentFailurePoint.TARGET_READ);
             long jobFailureId = findJobFailureId(JOB_EXECUTION_ID);
             autoDebitRepaymentJobFailureMapper.updateResolvedById(jobFailureId, EARLIER_RESOLVED_AT, "담당자 확인");
 
@@ -234,13 +204,9 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
     }
 
     private Map<String, Object> findRow(long batchJobExecutionId) {
-        return jdbcTemplate.queryForMap("SELECT business_date, auto_debit_repayment_failure_point_id, loan_account_id, "
+        return jdbcTemplate.queryForMap("SELECT business_date, auto_debit_repayment_failure_point_id, "
                 + "resolved_at, resolution_note FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = ?",
                 batchJobExecutionId);
     }
 
-    private long insert(String sql, Object... args) {
-        jdbcTemplate.update(sql, args);
-        return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-    }
 }

@@ -13,8 +13,7 @@ public interface AutoDebitRepaymentJobFailureMapper {
 
     int insertJobFailure(@Param("batchJobExecutionId") Long batchJobExecutionId,
                          @Param("businessDate") LocalDate businessDate,
-                         @Param("failurePoint") AutoDebitRepaymentFailurePoint failurePoint,
-                         @Param("loanAccountId") Long loanAccountId);
+                         @Param("failurePoint") AutoDebitRepaymentFailurePoint failurePoint);
 
     boolean existsById(Long autoDebitRepaymentJobFailureId);
 

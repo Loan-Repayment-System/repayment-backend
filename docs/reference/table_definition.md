@@ -262,9 +262,8 @@
 | 2 | 배치 실행ID | batch_job_execution_id | BIGINT | UQ | N | | BATCH_JOB_EXECUTION 참조(FK 없음) |
 | 3 | 기준일 | business_date | DATE | | N | | |
 | 4 | 실패 지점 | auto_debit_repayment_failure_point_id | INT | FK | N | | |
-| 5 | 대출계좌ID | loan_account_id | BIGINT | FK | Y | | 처리하던 대출. 대상 조회·알 수 없음이면 NULL |
-| 6 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
-| 7 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
+| 5 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
+| 6 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
 
 ---
 
