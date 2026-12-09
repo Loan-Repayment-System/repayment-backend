@@ -1,6 +1,8 @@
 package com.repayment.batch.job;
 
 import com.repayment.TestcontainersConfig;
+import com.repayment.batch.launcher.AutoDebitRepaymentJobRunner;
+import com.repayment.domain.repayment.dto.response.AutoDebitRepaymentRunResponse;
 import com.repayment.domain.repayment.client.FirmbankingClient;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
 import com.repayment.domain.repayment.service.RepayableAmountService;
@@ -19,6 +21,7 @@ import org.springframework.batch.core.Job;
 import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.explore.JobExplorer;
 import org.springframework.batch.test.JobLauncherTestUtils;
 import org.springframework.batch.test.context.SpringBatchTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +49,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willCallRealMethod;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.times;
 
@@ -77,6 +81,12 @@ class AutoDebitRepaymentJobIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AutoDebitRepaymentJobRunner autoDebitRepaymentJobRunner;
+
+    @Autowired
+    private JobExplorer jobExplorer;
 
     @MockitoBean
     private FirmbankingClient firmbankingClient;
@@ -443,6 +453,84 @@ class AutoDebitRepaymentJobIntegrationTest {
         }
     }
 
+    @Nested
+    @DisplayName("대출 1~150 중 대출 120의 갚을 금액 계산이 3번 모두 DB 일시 오류라 첫 실행이 실패한 뒤 계산이 정상으로 돌아왔을 때")
+    class 두_번째_chunk에서_멈춘_뒤_재시작 {
+
+        private JobExecution failed;
+
+        @BeforeEach
+        void setUp() throws Exception {
+            insertTargetLoans(LongStream.rangeClosed(1, 150).toArray());
+            givenResponseCode(SUCCESS);
+            willThrow(connectionFailure()).given(repayableAmountService).calculate(eq(120L), any());
+            failed = jobLauncherTestUtils.launchJob(jobParameters());
+            willCallRealMethod().given(repayableAmountService).calculate(eq(120L), any());
+        }
+
+        @Test
+        @DisplayName("재시작하면 완료되고, 처리를 마친 대출 1~100은 다시 읽지 않고 101~150의 50개만 읽어 대출 1~150을 1번씩 상환한다")
+        void 멈춘_chunk부터_이어_간다() {
+            // given
+            assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+            assertThat(countRepayments()).isEqualTo(100);
+
+            // when
+            AutoDebitRepaymentRunResponse result = autoDebitRepaymentJobRunner.restartManually(failed.getId());
+
+            // then
+            assertThat(latestStatusOf(failed)).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(result.getReadCount()).isEqualTo(50);
+            assertThat(countRepayments()).isEqualTo(150);
+            assertThat(countRequestedLoans()).isEqualTo(150);
+        }
+
+        @Test
+        @DisplayName("재시작하면 첫 실행의 Job 실패 기록에 해결 일시와 '재시작 완료 jobExecutionId={재시작 ID}'가 채워진다")
+        void Job_실패_기록을_해결_표시한다() {
+            // when
+            autoDebitRepaymentJobRunner.restartManually(failed.getId());
+
+            // then
+            Map<String, Object> row = jdbcTemplate.queryForMap("SELECT resolved_at, resolution_note "
+                    + "FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = ?", failed.getId());
+            assertThat(row.get("resolved_at")).isNotNull();
+            assertThat(row.get("resolution_note"))
+                    .isEqualTo("재시작 완료 jobExecutionId=" + latestExecutionIdOf(failed));
+        }
+    }
+
+    @Nested
+    @DisplayName("대출 1·2·3 중 대출 2의 상환이 커넥션 획득 실패라 대출 1만 상환하고 첫 실행이 실패한 뒤 상환이 정상으로 돌아왔을 때")
+    class chunk_중간에_멈춘_뒤_재시작 {
+
+        @Test
+        @DisplayName("재시작하면 완료되고, 대출 1·2·3을 다시 읽지만 대출 1은 갚을 금액이 0원이라 대출 2·3만 출금해 펌뱅킹 집금 요청은 두 실행 합쳐 3번이다")
+        void 이미_상환한_대출은_다시_출금하지_않는다() throws Exception {
+            // given
+            insertTargetLoans(1L, 2L, 3L);
+            givenResponseCode(SUCCESS);
+            willThrow(new CannotCreateTransactionException("connection"))
+                    .given(repaymentService).repay(eq(2L), any(), eq(RepaymentChannel.AUTO));
+            JobExecution failed = jobLauncherTestUtils.launchJob(jobParameters());
+            assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+            assertThat(findRequestedLoanAccountIds()).containsExactly(1L);
+            willCallRealMethod().given(repaymentService).repay(eq(2L), any(), eq(RepaymentChannel.AUTO));
+
+            // when
+            AutoDebitRepaymentRunResponse result = autoDebitRepaymentJobRunner.restartManually(failed.getId());
+
+            // then
+            assertThat(latestStatusOf(failed)).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(result.getReadCount()).isEqualTo(3);
+            assertThat(result.getAttemptedCount()).isEqualTo(2);
+            then(firmbankingClient).should(times(3))
+                    .requestCollection(any(), anyInt(), anyString(), anyString(), any());
+            assertThat(findRequestedLoanAccountIds()).containsExactly(1L, 2L, 3L);
+            assertThat(countRepayments()).isEqualTo(3);
+        }
+    }
+
     private JobParameters jobParameters() {
         return new JobParametersBuilder()
                 .addLocalDate("businessDate", TODAY)
@@ -538,6 +626,23 @@ class AutoDebitRepaymentJobIntegrationTest {
 
     private int countCollectionRequests() {
         return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM collection_request", Integer.class);
+    }
+
+    private int countRequestedLoans() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(DISTINCT loan_account_id) FROM collection_request", Integer.class);
+    }
+
+    // 같은 JobInstance에서 가장 나중에 만든 JobExecution. 재시작했으면 재시작한 JobExecution이다.
+    // JobExecution을 돌려주는 메서드는 @SpringBatchTest가 Job 범위용 팩토리로 잘못 집으므로 ID·상태를 바로 돌려준다.
+    private long latestExecutionIdOf(JobExecution execution) {
+        return jobExplorer.getJobExecutions(execution.getJobInstance()).stream()
+                .mapToLong(JobExecution::getId)
+                .max()
+                .orElseThrow();
+    }
+
+    private BatchStatus latestStatusOf(JobExecution execution) {
+        return jobExplorer.getJobExecution(latestExecutionIdOf(execution)).getStatus();
     }
 
     private int countRepayments() {
