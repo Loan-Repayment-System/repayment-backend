@@ -47,10 +47,9 @@ erDiagram
     loan_maturity_overdue ||--o{ maturity_overdue_daily_charge : ""
     loan_account ||--o{ repayment : "납부"
     repayment ||--o{ repayment_allocation : "충당"
-    loan_account |o--o{ auto_debit_repayment_job_failure : ""
 ```
 
-- 관계선이 없는 테이블: `base_rate_history`, `daily_closing`
+- 관계선이 없는 테이블: `base_rate_history`, `daily_closing`, `auto_debit_repayment_job_failure`
 - 계좌와 이체는 펌뱅킹 서버가 맡는다. `loan_account`는 상환 계좌를 은행코드와 계좌번호 값으로 가진다.
 - `repayment_allocation.target_id`는 대상 종류마다 가리키는 테이블이 달라 관계선을 긋지 않았다(FK 없음).
 - 코드성 테이블과의 관계는 생략했다.

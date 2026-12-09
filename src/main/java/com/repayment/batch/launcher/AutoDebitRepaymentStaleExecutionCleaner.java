@@ -65,7 +65,7 @@ public class AutoDebitRepaymentStaleExecutionCleaner {
 
         LocalDate businessDate = execution.getJobParameters().getLocalDate("businessDate");
         autoDebitRepaymentJobFailureMapper.insertJobFailure(execution.getId(), businessDate,
-                AutoDebitRepaymentFailurePoint.UNKNOWN, null);
+                AutoDebitRepaymentFailurePoint.UNKNOWN);
         log.warn("실행 중으로 남은 자동 이체 상환 실행을 실패로 바꿈 jobExecutionId={} businessDate={}",
                 execution.getId(), businessDate);
     }

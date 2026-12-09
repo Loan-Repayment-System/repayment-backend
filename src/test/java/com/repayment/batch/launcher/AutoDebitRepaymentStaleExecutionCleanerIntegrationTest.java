@@ -103,7 +103,7 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
         }
 
         @Test
-        @DisplayName("정리하면 그 실행 ID, 기준일 12/3, 실패 지점 알 수 없음, 대출 NULL로 Job 실패 기록 1행을 남긴다")
+        @DisplayName("정리하면 그 실행 ID, 기준일 12/3, 실패 지점 알 수 없음으로 Job 실패 기록 1행을 남긴다")
         void Job_실패를_알_수_없음으로_남긴다() {
             // when
             cleaner.cleanUp();
@@ -114,7 +114,6 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
                 assertThat(((Number) row.get("batch_job_execution_id")).longValue()).isEqualTo(execution.getId());
                 assertThat(row.get("business_date").toString()).isEqualTo("2026-12-03");
                 assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(UNKNOWN);
-                assertThat(row.get("loan_account_id")).isNull();
             });
         }
     }
@@ -190,6 +189,6 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
 
     private List<Map<String, Object>> findJobFailures() {
         return jdbcTemplate.queryForList("SELECT batch_job_execution_id, business_date, "
-                + "auto_debit_repayment_failure_point_id, loan_account_id FROM auto_debit_repayment_job_failure");
+                + "auto_debit_repayment_failure_point_id FROM auto_debit_repayment_job_failure");
     }
 }
