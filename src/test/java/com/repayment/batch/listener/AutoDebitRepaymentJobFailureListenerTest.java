@@ -1,9 +1,10 @@
 package com.repayment.batch.listener;
 
+import com.repayment.domain.acceleration.exception.LoanAccelerationNotFoundException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.mapper.AutoDebitRepaymentJobFailureMapper;
-import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
+import com.repayment.global.code.AutoDebitRepaymentFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobInstance;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.step.skip.SkipLimitExceededException;
 import org.springframework.batch.item.Chunk;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -46,8 +48,8 @@ class AutoDebitRepaymentJobFailureListenerTest {
     class Step_실패 {
 
         @Test
-        @DisplayName("대상 조회가 실패했으면 실행 7·12/1·대상 조회로 남긴다")
-        void 대상_조회로_남긴다() {
+        @DisplayName("Reader가 DB 서버 중단으로 실패했으면 실행 7·12/1·대상 대출 조회 실패로 남긴다")
+        void 대상_대출_조회_실패로_남긴다() {
             // given
             listener.onReadError(new DataAccessResourceFailureException("DB 서버 중단"));
 
@@ -56,12 +58,12 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.TARGET_READ);
+                    AutoDebitRepaymentFailureReason.TARGET_READ_FAILED);
         }
 
         @Test
-        @DisplayName("대출 1의 갚을 금액 계산이 실패했으면 갚을 금액 계산으로 남긴다")
-        void 갚을_금액_계산으로_남긴다() {
+        @DisplayName("Processor가 DB 서버 중단으로 실패했으면 갚을 금액 계산 중 DB 오류로 남긴다")
+        void 갚을_금액_계산_중_DB_오류로_남긴다() {
             // given
             listener.onProcessError(1L, new DataAccessResourceFailureException("DB 서버 중단"));
 
@@ -70,12 +72,57 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.REPAYABLE_AMOUNT_CALCULATION);
+                    AutoDebitRepaymentFailureReason.REPAYABLE_AMOUNT_DB_ERROR);
         }
 
         @Test
-        @DisplayName("Writer가 대출 3에서 응답 없음을 원인으로 중단 예외를 던졌으면 집금 결과 미확정으로 남긴다")
-        void 응답_없음이면_집금_결과_미확정으로_남긴다() {
+        @DisplayName("Processor가 IllegalArgumentException으로 실패했으면 코드와 DB 불일치로 남긴다")
+        void 코드와_DB_불일치로_남긴다() {
+            // given
+            listener.onProcessError(1L, new IllegalArgumentException("알 수 없는 대출 판정 상태 id: 99"));
+
+            // when
+            listener.afterStep(stepExecution(BatchStatus.FAILED));
+
+            // then
+            then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.CODE_DATA_MISMATCH);
+        }
+
+        @Test
+        @DisplayName("Processor가 대출 데이터 불일치로 실패하고 Step 실패 예외에 SkipLimitExceededException이 있으면 대출 데이터 불일치 초과로 남긴다")
+        void 대출_데이터_불일치_초과로_남긴다() {
+            // given
+            LoanAccelerationNotFoundException inconsistency = new LoanAccelerationNotFoundException(1L);
+            listener.onProcessError(1L, inconsistency);
+            StepExecution stepExecution = stepExecution(BatchStatus.FAILED);
+            stepExecution.addFailureException(new SkipLimitExceededException(100, inconsistency));
+
+            // when
+            listener.afterStep(stepExecution);
+
+            // then
+            then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.DATA_INCONSISTENCY_LIMIT_EXCEEDED);
+        }
+
+        @Test
+        @DisplayName("Processor가 NullPointerException으로 실패했으면 알 수 없음으로 남긴다")
+        void 그_밖의_Processor_예외는_알_수_없음으로_남긴다() {
+            // given
+            listener.onProcessError(1L, new NullPointerException());
+
+            // when
+            listener.afterStep(stepExecution(BatchStatus.FAILED));
+
+            // then
+            then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.UNKNOWN);
+        }
+
+        @Test
+        @DisplayName("Writer가 응답 없음을 원인으로 중단 예외를 던졌으면 펌뱅킹 응답 없음으로 남긴다")
+        void 응답_없음이면_펌뱅킹_응답_없음으로_남긴다() {
             // given
             CollectionResultPendingException pending = new CollectionResultPendingException("20261201000003");
             listener.onWriteError(new AutoDebitRepaymentAbortedException(3L, pending), Chunk.of());
@@ -85,12 +132,12 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.COLLECTION_RESULT_PENDING);
+                    AutoDebitRepaymentFailureReason.FIRMBANKING_NOT_RESPONDING);
         }
 
         @Test
-        @DisplayName("Writer가 대출 1에서 커넥션 획득 실패를 원인으로 중단 예외를 던졌으면 상환 요청으로 남긴다")
-        void DB_오류면_상환_요청으로_남긴다() {
+        @DisplayName("Writer가 커넥션 획득 실패를 원인으로 중단 예외를 던졌으면 집금 요청 저장 실패로 남긴다")
+        void DB_오류면_집금_요청_저장_실패로_남긴다() {
             // given
             CannotCreateTransactionException failed = new CannotCreateTransactionException("커넥션 획득 실패");
             listener.onWriteError(new AutoDebitRepaymentAbortedException(1L, failed), Chunk.of());
@@ -100,7 +147,7 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.REPAYMENT_REQUEST);
+                    AutoDebitRepaymentFailureReason.COLLECTION_REQUEST_SAVE_FAILED);
         }
 
         @Test
@@ -111,11 +158,11 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.UNKNOWN);
+                    AutoDebitRepaymentFailureReason.UNKNOWN);
         }
 
         @Test
-        @DisplayName("대출 1의 갚을 금액 계산이 실패한 뒤 chunk 처리를 마쳤으면 지난 실패를 지우고 알 수 없음으로 남긴다")
+        @DisplayName("Processor가 DB 서버 중단으로 실패한 뒤 chunk 처리를 마쳤으면 지난 실패를 지우고 알 수 없음으로 남긴다")
         void 처리를_마친_chunk의_실패는_남기지_않는다() {
             // given
             listener.onProcessError(1L, new DataAccessResourceFailureException("DB 서버 중단"));
@@ -126,7 +173,7 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             then(autoDebitRepaymentJobFailureMapper).should().insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailurePoint.UNKNOWN);
+                    AutoDebitRepaymentFailureReason.UNKNOWN);
         }
 
         @Test
