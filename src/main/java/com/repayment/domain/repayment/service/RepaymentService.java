@@ -9,6 +9,8 @@ import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
+import com.repayment.domain.repayment.metrics.RepaymentStageMetrics;
+import com.repayment.domain.repayment.metrics.RepaymentStageMetrics.Stage;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.exception.CollectionRejectedException;
@@ -36,6 +38,7 @@ import java.time.temporal.ChronoUnit;
  *   <li>반영 실패: 집금 완료 상태로 두고 반영 중 예외를 던진다. 데이터 오류면 재처리 대상에서도 뺀다.</li>
  * </ul>
  * 마지막에 상환을 모두 반영한 원금잔액·대출 상태·남은 갚을 금액을 읽어 돌려준다.
+ * 단계마다 처리 시간을 구간별로 기록한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,6 +52,7 @@ public class RepaymentService {
     private final RepayableAmountService repayableAmountService;
     private final RetryTemplate transientDatabaseRetryTemplate;
     private final Clock clock;
+    private final RepaymentStageMetrics repaymentStageMetrics;
 
     public RepaymentResultResponse repay(Long loanAccountId, BigDecimal amount, RepaymentChannel channel) {
         // 납부 시각과 판정 기준일이 자정을 사이에 두고 어긋나지 않게 한 번만 읽는다.
@@ -58,7 +62,8 @@ public class RepaymentService {
         CollectionRequestResponse request = createRequest(loanAccountId, amount, channel, now);
         collect(request);
         reflect(request);
-        return readResult(loanAccountId, amount, now, now.toLocalDate());
+        return repaymentStageMetrics.record(Stage.READ_RESULT,
+                () -> readResult(loanAccountId, amount, now, now.toLocalDate()));
     }
 
     // 시도마다 새 트랜잭션이고, 실패한 시도는 롤백되어 남는 것이 없다.
@@ -66,8 +71,8 @@ public class RepaymentService {
     private CollectionRequestResponse createRequest(Long loanAccountId, BigDecimal amount, RepaymentChannel channel,
                                                     LocalDateTime now) {
         try {
-            return transientDatabaseRetryTemplate.execute(
-                    context -> collectionRequestService.create(loanAccountId, amount, channel, now));
+            return repaymentStageMetrics.record(Stage.TX1, () -> transientDatabaseRetryTemplate.execute(
+                    context -> collectionRequestService.create(loanAccountId, amount, channel, now)));
         } catch (PessimisticLockingFailureException e) {
             throw new RepaymentInProgressException(loanAccountId, e);
         }
@@ -75,19 +80,20 @@ public class RepaymentService {
 
     private void collect(CollectionRequestResponse request) {
         try {
-            collectionService.collectWithImmediateRetry(request);
+            repaymentStageMetrics.record(Stage.COLLECTION, () -> collectionService.collectWithImmediateRetry(request));
         } catch (CollectionRejectedException e) {
             collectionRequestService.markFailed(request.getCollectionRequestId());
             throw e;
         }
-        collectionRequestService.markCollected(request.getCollectionRequestId());
+        repaymentStageMetrics.record(Stage.MARK_COLLECTED,
+                () -> collectionRequestService.markCollected(request.getCollectionRequestId()));
     }
 
     // 돈은 이미 빠졌으므로 어떤 이유로 실패해도 반영 중으로 알린다.
     // 데이터 오류가 아니면 집금 요청 저장 때 잡아 둔 다음 시도 시각에 재처리 스케줄러가 다시 반영한다.
     private void reflect(CollectionRequestResponse request) {
         try {
-            repaymentReflectionService.reflect(request);
+            repaymentStageMetrics.record(Stage.TX2, () -> repaymentReflectionService.reflect(request));
         } catch (RuntimeException e) {
             if (collectionRequestService.isReflectionDataError(e)) {
                 collectionRequestService.stopRetry(request, e);
