@@ -23,7 +23,7 @@ public class AutoDebitRepaymentScheduler {
 
     private final AutoDebitRepaymentJobRunner autoDebitRepaymentJobRunner;
 
-    @Scheduled(cron = "0 0 9,13,16 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "${auto-debit-repayment.cron}", zone = "Asia/Seoul")
     public void run() {
         try {
             JobExecution execution = autoDebitRepaymentJobRunner.run();

@@ -18,7 +18,7 @@ public class DailyClosingScheduler {
 
     private final DailyClosingJobRunner dailyClosingJobRunner;
 
-    @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "${daily-closing.cron}", zone = "Asia/Seoul")
     public void run() {
         try {
             JobExecution execution = dailyClosingJobRunner.run();

@@ -19,8 +19,22 @@ server:
 firmbanking:
   host: ${FIRMBANKING_HOST:localhost}
 
+# 수동 실행 API로 측정하는 중에 정각 스케줄이 끼어들지 않게 끈다. 집금 재요청 스케줄은 켜 둔다.
+daily-closing:
+  cron: "-"
+auto-debit-repayment:
+  cron: "-"
+
 management:
   endpoints:
     web:
       exposure:
         include: health, prometheus
+  metrics:
+    distribution:
+      # p95·p99를 Prometheus에서 계산하도록 지점별 Timer만 히스토그램 버킷을 낸다.
+      percentiles-histogram:
+        repayment.stage: true
+        spring.batch.item.read: true
+        spring.batch.item.process: true
+        spring.batch.chunk.write: true
