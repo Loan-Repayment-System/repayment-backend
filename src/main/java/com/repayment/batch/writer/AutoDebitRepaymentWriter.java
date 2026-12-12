@@ -2,12 +2,17 @@ package com.repayment.batch.writer;
 
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
+import com.repayment.domain.repayment.exception.CollectionFailedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.RepaymentExceedsRepayableAmountException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
+import com.repayment.domain.repayment.service.AutoDebitRepaymentSkippedLoanService;
 import com.repayment.domain.repayment.service.RepaymentService;
+import com.repayment.global.code.AutoDebitRepaymentSkipReason;
 import com.repayment.global.code.RepaymentChannel;
+import com.repayment.global.exception.BusinessException;
 import com.repayment.global.exception.CollectionRejectedException;
+import com.repayment.global.exception.DataInconsistencyException;
 import com.repayment.global.util.TransientDatabaseErrors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.batch.core.configuration.annotation.StepScope;
@@ -17,6 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * 대출마다 갚을 금액 전액을 자동 상환으로 상환한다. 상환은 집금 앞뒤로 트랜잭션을 스스로 나눈다.
@@ -27,7 +33,8 @@ import java.math.BigDecimal;
  *   <li>일시적 DB 오류: 상환 모듈이 다시 시도하고도 실패했으므로 Job을 멈춘다.</li>
  *   <li>집금 결과 확인 중이 연속 pendingCollectionLimit건: 펌뱅킹이 응답하지 못하는 상태로 보고 Job을 멈춘다.
  *       남은 대출마다 응답을 기다리며 요청 상태의 집금 요청을 쌓지 않게 한다.</li>
- *   <li>그 밖: 경고 로그를 남기고 다음 대출로 넘어간다.</li>
+ *   <li>그 밖: 경고 로그를 남기고 다음 대출로 넘어간다. 대출 데이터 불일치, 고객 계좌 문제가 아닌 거절, 업무 예외가 아닌 예외는
+ *       담당자가 확인하도록 건너뛴 대출 기록도 남긴다.</li>
  * </ul>
  * 연속 횟수는 Step 실행마다 0에서 시작하고 chunk를 넘어 이어진다.
  * 성공·거절·반영 중이면 펌뱅킹이 응답한 것이므로 0으로 되돌리고, 펌뱅킹까지 가지 않은 실패는 그대로 둔다.
@@ -38,15 +45,24 @@ import java.math.BigDecimal;
 public class AutoDebitRepaymentWriter implements ItemWriter<AutoDebitTargetResponse> {
 
     private final RepaymentService repaymentService;
+    private final AutoDebitRepaymentSkippedLoanService autoDebitRepaymentSkippedLoanService;
     private final int pendingCollectionLimit;
+    private final Long jobExecutionId;
+    private final LocalDate businessDate;
 
     private int consecutivePendingCollections;
 
     public AutoDebitRepaymentWriter(RepaymentService repaymentService,
+                                    AutoDebitRepaymentSkippedLoanService autoDebitRepaymentSkippedLoanService,
                                     @Value("${auto-debit-repayment.pending-collection-limit}")
-                                    int pendingCollectionLimit) {
+                                    int pendingCollectionLimit,
+                                    @Value("#{stepExecution.jobExecutionId}") Long jobExecutionId,
+                                    @Value("#{jobParameters['businessDate']}") LocalDate businessDate) {
         this.repaymentService = repaymentService;
+        this.autoDebitRepaymentSkippedLoanService = autoDebitRepaymentSkippedLoanService;
         this.pendingCollectionLimit = pendingCollectionLimit;
+        this.jobExecutionId = jobExecutionId;
+        this.businessDate = businessDate;
     }
 
     @Override
@@ -85,6 +101,24 @@ public class AutoDebitRepaymentWriter implements ItemWriter<AutoDebitTargetRespo
         }
         countFirmbankingResponse(loanAccountId, e);
         log.warn("자동 이체 상환 실패 loanAccountId={} amount={}", loanAccountId, amount, e);
+        AutoDebitRepaymentSkipReason skipReason = skipReasonToRecord(e);
+        if (skipReason != null) {
+            autoDebitRepaymentSkippedLoanService.record(jobExecutionId, businessDate, loanAccountId, skipReason);
+        }
+    }
+
+    // 담당자가 할 일이 없는 업무 예외(잔액 부족, 상환 진행 중 등)는 남기지 않는다.
+    private static AutoDebitRepaymentSkipReason skipReasonToRecord(RuntimeException e) {
+        if (e instanceof DataInconsistencyException) {
+            return AutoDebitRepaymentSkipReason.LOAN_DATA_INCONSISTENCY;
+        }
+        if (e instanceof CollectionFailedException) {
+            return AutoDebitRepaymentSkipReason.COLLECTION_FAILED;
+        }
+        if (!(e instanceof BusinessException)) {
+            return AutoDebitRepaymentSkipReason.UNKNOWN;
+        }
+        return null;
     }
 
     private void countFirmbankingResponse(Long loanAccountId, RuntimeException e) {

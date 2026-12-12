@@ -1,14 +1,18 @@
 package com.repayment.batch.writer;
 
+import com.repayment.domain.acceleration.exception.LoanAccelerationNotFoundException;
 import com.repayment.domain.repayment.dto.response.AutoDebitTargetResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAbortedException;
+import com.repayment.domain.repayment.exception.CollectionFailedException;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
 import com.repayment.domain.repayment.exception.InsufficientBalanceException;
 import com.repayment.domain.repayment.exception.RepaymentExceedsRepayableAmountException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
+import com.repayment.domain.repayment.service.AutoDebitRepaymentSkippedLoanService;
 import com.repayment.domain.repayment.service.RepaymentService;
+import com.repayment.global.code.AutoDebitRepaymentSkipReason;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,15 +48,21 @@ class AutoDebitRepaymentWriterTest {
     private static final BigDecimal AMOUNT_3 = new BigDecimal("300000");
     private static final BigDecimal AMOUNT = new BigDecimal("100000");
     private static final int PENDING_COLLECTION_LIMIT = 3;
+    private static final long JOB_EXECUTION_ID = 7L;
+    private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 1);
 
     @Mock
     private RepaymentService repaymentService;
+
+    @Mock
+    private AutoDebitRepaymentSkippedLoanService autoDebitRepaymentSkippedLoanService;
 
     private AutoDebitRepaymentWriter writer;
 
     @BeforeEach
     void setUp() {
-        writer = new AutoDebitRepaymentWriter(repaymentService, PENDING_COLLECTION_LIMIT);
+        writer = new AutoDebitRepaymentWriter(repaymentService, autoDebitRepaymentSkippedLoanService,
+                PENDING_COLLECTION_LIMIT, JOB_EXECUTION_ID, BUSINESS_DATE);
     }
 
     @Test
@@ -129,6 +139,116 @@ class AutoDebitRepaymentWriterTest {
             // then
             then(repaymentService).should(times(2)).repay(eq(1L), any(), eq(RepaymentChannel.AUTO));
             then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+    }
+
+    @Nested
+    @DisplayName("대출 1을 건너뛸 때 담당자가 확인할 실패인지에 따라")
+    class 건너뛴_대출_기록 {
+
+        @Test
+        @DisplayName("대출 1이 상환 중 기한이익상실 기록이 없으면 (실행 7, 12/1, 대출 1, 대출 데이터 불일치)로 남기고 대출 2를 상환한다")
+        void 대출_데이터_불일치를_남긴다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
+                    .willThrow(new LoanAccelerationNotFoundException(1L));
+
+            // when
+            writer.write(Chunk.of(
+                    new AutoDebitTargetResponse(1L, AMOUNT_1),
+                    new AutoDebitTargetResponse(2L, AMOUNT_2)));
+
+            // then
+            then(autoDebitRepaymentSkippedLoanService).should().record(JOB_EXECUTION_ID, BUSINESS_DATE, 1L,
+                    AutoDebitRepaymentSkipReason.LOAN_DATA_INCONSISTENCY);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 고객 계좌 문제가 아닌 거절이면 (실행 7, 12/1, 대출 1, 집금 거절)로 남기고 대출 2를 상환한다")
+        void 집금_거절을_남긴다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
+                    .willThrow(new CollectionFailedException(LocalDate.of(2026, 12, 1), 1, "B999"));
+
+            // when
+            writer.write(Chunk.of(
+                    new AutoDebitTargetResponse(1L, AMOUNT_1),
+                    new AutoDebitTargetResponse(2L, AMOUNT_2)));
+
+            // then
+            then(autoDebitRepaymentSkippedLoanService).should().record(JOB_EXECUTION_ID, BUSINESS_DATE, 1L,
+                    AutoDebitRepaymentSkipReason.COLLECTION_FAILED);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 NullPointerException이면 (실행 7, 12/1, 대출 1, 알 수 없음)으로 남기고 대출 2를 상환한다")
+        void 업무_예외가_아니면_알_수_없음으로_남긴다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO)).willThrow(new NullPointerException());
+
+            // when
+            writer.write(Chunk.of(
+                    new AutoDebitTargetResponse(1L, AMOUNT_1),
+                    new AutoDebitTargetResponse(2L, AMOUNT_2)));
+
+            // then
+            then(autoDebitRepaymentSkippedLoanService).should().record(JOB_EXECUTION_ID, BUSINESS_DATE, 1L,
+                    AutoDebitRepaymentSkipReason.UNKNOWN);
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 잔액 부족으로 거절되면 13시·16시에 다시 출금하므로 남기지 않고 대출 2를 상환한다")
+        void 잔액_부족은_남기지_않는다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
+                    .willThrow(new InsufficientBalanceException(LocalDate.of(2026, 12, 1), 1));
+
+            // when
+            writer.write(Chunk.of(
+                    new AutoDebitTargetResponse(1L, AMOUNT_1),
+                    new AutoDebitTargetResponse(2L, AMOUNT_2)));
+
+            // then
+            then(autoDebitRepaymentSkippedLoanService).shouldHaveNoInteractions();
+            then(repaymentService).should().repay(2L, AMOUNT_2, RepaymentChannel.AUTO);
+        }
+
+        @Test
+        @DisplayName("대출 1이 커넥션 획득 실패면 Job을 멈추므로 건너뛴 대출로 남기지 않고 중단 예외를 던진다")
+        void Job을_멈추는_DB_오류는_남기지_않는다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
+                    .willThrow(new CannotCreateTransactionException("connection"));
+
+            // when
+            Throwable thrown = catchThrowable(() -> writer.write(Chunk.of(
+                    new AutoDebitTargetResponse(1L, AMOUNT_1),
+                    new AutoDebitTargetResponse(2L, AMOUNT_2))));
+
+            // then
+            assertThat(thrown).isInstanceOf(AutoDebitRepaymentAbortedException.class);
+            then(autoDebitRepaymentSkippedLoanService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("대출 1이 갚을 금액 초과로 거절된 뒤 남은 30,000원으로 다시 상환해도 거절이면 집금 거절로 1번만 남긴다")
+        void 다시_상환해도_1번만_남긴다() {
+            // given
+            given(repaymentService.repay(1L, AMOUNT_1, RepaymentChannel.AUTO))
+                    .willThrow(new RepaymentExceedsRepayableAmountException(1L, AMOUNT_1, new BigDecimal("30000")));
+            given(repaymentService.repay(1L, new BigDecimal("30000"), RepaymentChannel.AUTO))
+                    .willThrow(new CollectionFailedException(LocalDate.of(2026, 12, 1), 2, "B999"));
+
+            // when
+            writer.write(Chunk.of(new AutoDebitTargetResponse(1L, AMOUNT_1)));
+
+            // then
+            then(autoDebitRepaymentSkippedLoanService).should().record(JOB_EXECUTION_ID, BUSINESS_DATE, 1L,
+                    AutoDebitRepaymentSkipReason.COLLECTION_FAILED);
+            then(autoDebitRepaymentSkippedLoanService).shouldHaveNoMoreInteractions();
         }
     }
 
