@@ -1,0 +1,43 @@
+# 자동 이체 상환 부하 테스트의 이체 서버와 DB. 이체 서버 EC2의 이 폴더에서 띄운다.
+#   docker compose -f firmbanking.yml up -d --build
+# 이체 서버는 옆에 clone한 firmbanking-mock을 빌드한다. 다른 곳에 있으면 FIRMBANKING_MOCK_DIR로 경로를 넘긴다.
+# DB 계정은 이 환경에서만 쓰는 로컬 값이다.
+name: auto-debit-repayment-loadtest
+
+services:
+  firmbanking:
+    build: ${FIRMBANKING_MOCK_DIR:-../../../firmbanking-mock}
+    environment:
+      # 이체 응답을 200ms 늦춘다.
+      SPRING_PROFILES_ACTIVE: load
+      MYSQL_HOST: firmbanking-mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: firmbanking
+      MYSQL_USER: firmbanking
+      MYSQL_PASSWORD: firmbanking1234
+    # 상환 서버가 보내는 전문
+    ports:
+      - "9001:9001"
+    depends_on:
+      firmbanking-mysql:
+        condition: service_healthy
+
+  firmbanking-mysql:
+    image: mysql:8.4
+    command: --default-time-zone=+09:00
+    environment:
+      TZ: Asia/Seoul
+      MYSQL_ROOT_PASSWORD: root1234
+      MYSQL_DATABASE: firmbanking
+      MYSQL_USER: firmbanking
+      MYSQL_PASSWORD: firmbanking1234
+    volumes:
+      - firmbanking-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot1234"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  firmbanking-mysql-data:
