@@ -1,0 +1,21 @@
+# 자동 이체 상환 부하 테스트의 상환 서버. 상환 서버 EC2의 이 폴더에서 띄운다.
+#   docker compose -f repayment.yml up -d --build
+# 상환 DB와 이체 서버는 다른 EC2에 있어 .env의 사설 IP로 붙는다.
+# DB 계정은 이 환경에서만 쓰는 로컬 값이다.
+name: auto-debit-repayment-loadtest
+
+services:
+  repayment:
+    build: ../..
+    environment:
+      SPRING_PROFILES_ACTIVE: loadtest
+      MYSQL_HOST: ${REPAYMENT_DB_HOST}
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: repayment
+      MYSQL_USER: repayment
+      MYSQL_PASSWORD: repayment1234
+      FIRMBANKING_HOST: ${FIRMBANKING_HOST}
+      BOK_API_KEY: ${BOK_API_KEY}
+    # 수동 실행 API와 Prometheus 수집
+    ports:
+      - "8080:8080"
