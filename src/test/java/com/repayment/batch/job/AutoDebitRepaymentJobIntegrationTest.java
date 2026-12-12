@@ -9,6 +9,7 @@ import com.repayment.domain.repayment.service.RepayableAmountService;
 import com.repayment.domain.repayment.service.RepaymentService;
 import com.repayment.global.code.AutoDebitAgreementStatus;
 import com.repayment.global.code.AutoDebitRepaymentFailureReason;
+import com.repayment.global.code.AutoDebitRepaymentSkipReason;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -112,6 +113,7 @@ class AutoDebitRepaymentJobIntegrationTest {
     @AfterEach
     void tearDown() {
         jdbcTemplate.update("DELETE FROM auto_debit_repayment_job_failure");
+        jdbcTemplate.update("DELETE FROM auto_debit_repayment_skipped_loan");
         jdbcTemplate.update("DELETE FROM repayment_allocation");
         jdbcTemplate.update("DELETE FROM repayment");
         jdbcTemplate.update("DELETE FROM collection_request");
@@ -353,6 +355,24 @@ class AutoDebitRepaymentJobIntegrationTest {
             assertThat(processSkipCount(execution)).isEqualTo(1);
             assertThat(findRequestedLoanAccountIds()).containsExactly(1L, 3L);
             assertThat(countRepayments()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("판정이 기한이익상실인데 기한이익상실 기록이 없으면 대출 2를 (이 실행, 10/17, 대출 데이터 불일치)로 건너뛴 대출에 1행 남긴다")
+        void skip한_대출을_건너뛴_대출로_남긴다() throws Exception {
+            // given
+            insertJudgment(2L, LoanJudgmentStatus.INSTALLMENT_ACCELERATION);
+
+            // when
+            JobExecution execution = jobLauncherTestUtils.launchJob(jobParameters());
+
+            // then
+            assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(findSkippedLoans())
+                    .extracting(row -> row.get("batch_job_execution_id"), row -> row.get("business_date"),
+                            row -> row.get("loan_account_id"), row -> row.get("skip_reason_id"))
+                    .containsExactly(tuple(execution.getId(), TODAY, 2L,
+                            AutoDebitRepaymentSkipReason.LOAN_DATA_INCONSISTENCY.getId()));
         }
 
         // 실패 대처 case 2
@@ -625,6 +645,19 @@ class AutoDebitRepaymentJobIntegrationTest {
                 .map(row -> Map.<String, Object>of(
                         "batch_job_execution_id", ((Number) row.get("batch_job_execution_id")).longValue(),
                         "failure_reason_id", ((Number) row.get("auto_debit_repayment_failure_reason_id")).intValue()))
+                .toList();
+    }
+
+    private List<Map<String, Object>> findSkippedLoans() {
+        return jdbcTemplate.queryForList("SELECT batch_job_execution_id, business_date, loan_account_id, "
+                        + "auto_debit_repayment_skip_reason_id FROM auto_debit_repayment_skipped_loan "
+                        + "ORDER BY auto_debit_repayment_skipped_loan_id")
+                .stream()
+                .map(row -> Map.<String, Object>of(
+                        "batch_job_execution_id", ((Number) row.get("batch_job_execution_id")).longValue(),
+                        "business_date", LocalDate.parse(row.get("business_date").toString()),
+                        "loan_account_id", ((Number) row.get("loan_account_id")).longValue(),
+                        "skip_reason_id", ((Number) row.get("auto_debit_repayment_skip_reason_id")).intValue()))
                 .toList();
     }
 
