@@ -23,20 +23,7 @@ INSERT INTO auto_debit_repayment_failure_reason (auto_debit_repayment_failure_re
     (8, '알 수 없음');
 
 ALTER TABLE auto_debit_repayment_job_failure
-    ADD COLUMN auto_debit_repayment_failure_reason_id INT NULL AFTER business_date;
-
--- 이미 남은 행은 실패 지점에 가장 가까운 실패 이유로 옮긴다.
-UPDATE auto_debit_repayment_job_failure
-SET auto_debit_repayment_failure_reason_id = CASE auto_debit_repayment_failure_point_id
-                                                 WHEN 1 THEN 1
-                                                 WHEN 2 THEN 2
-                                                 WHEN 3 THEN 5
-                                                 WHEN 4 THEN 6
-                                                 ELSE 8
-                                             END;
-
-ALTER TABLE auto_debit_repayment_job_failure
-    MODIFY COLUMN auto_debit_repayment_failure_reason_id INT NOT NULL,
+    ADD COLUMN auto_debit_repayment_failure_reason_id INT NOT NULL AFTER business_date,
     ADD CONSTRAINT fk_auto_debit_repayment_job_failure_failure_reason
         FOREIGN KEY (auto_debit_repayment_failure_reason_id)
             REFERENCES auto_debit_repayment_failure_reason (auto_debit_repayment_failure_reason_id);
