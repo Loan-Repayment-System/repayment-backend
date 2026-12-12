@@ -13,11 +13,13 @@ import com.repayment.domain.repayment.exception.NothingToRepayException;
 import com.repayment.domain.repayment.exception.RepaymentAmountLeftOverException;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
+import com.repayment.domain.repayment.metrics.RepaymentStageMetrics;
 import com.repayment.global.code.CollectionRequestStatus;
 import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.LoanStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.config.TransientDatabaseRetryConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -96,6 +98,8 @@ class RepaymentServiceTest {
     @Mock
     private RepayableAmountService repayableAmountService;
 
+    private SimpleMeterRegistry meterRegistry;
+
     private RepaymentService repaymentService;
 
     @BeforeEach
@@ -104,8 +108,10 @@ class RepaymentServiceTest {
         // 운영과 같은 정책에서 시도 사이 대기만 뺀다.
         RetryTemplate retryTemplate = new TransientDatabaseRetryConfig().transientDatabaseRetryTemplate();
         retryTemplate.setBackOffPolicy(new NoBackOffPolicy());
+        meterRegistry = new SimpleMeterRegistry();
         repaymentService = new RepaymentService(collectionRequestService, collectionService, repaymentReflectionService,
-                loanAccountMapper, loanStatusJudgmentMapper, repayableAmountService, retryTemplate, clock);
+                loanAccountMapper, loanStatusJudgmentMapper, repayableAmountService, retryTemplate, clock,
+                new RepaymentStageMetrics(meterRegistry));
     }
 
     @Nested
@@ -412,6 +418,86 @@ class RepaymentServiceTest {
             then(collectionRequestService).should(times(1))
                     .create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT);
             then(collectionService).should(times(1)).collectWithImmediateRetry(REQUEST);
+        }
+    }
+
+    @Nested
+    @DisplayName("구간별 처리 시간을 기록할 때")
+    class 구간별_처리_시간 {
+
+        @Test
+        @DisplayName("집금과 반영에 성공하면 tx1·collection·mark_collected·tx2·read_result를 1건씩 기록한다")
+        void 성공하면_5구간을_1건씩_기록한다() {
+            // given
+            givenRequestCreated();
+            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+
+            // when
+            repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
+
+            // then
+            assertStageCounts(1, 1, 1, 1, 1);
+        }
+
+        @Test
+        @DisplayName("첫 번째에 잠금 획득 실패, 두 번째에 저장되면 tx1을 2건이 아니라 1건 기록한다")
+        void 재시도까지_tx1_1건으로_기록한다() {
+            // given
+            given(collectionRequestService.create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT))
+                    .willThrow(new CannotAcquireLockException("NOWAIT"))
+                    .willReturn(REQUEST);
+            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+
+            // when
+            repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
+
+            // then
+            assertThat(stageCount("tx1")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("잔액 부족으로 거절되면 같은 예외를 던지고 tx1·collection만 1건씩, 나머지 3구간은 0건 기록한다")
+        void 거절되면_집금까지만_기록한다() {
+            // given
+            givenRequestCreated();
+            InsufficientBalanceException rejected = new InsufficientBalanceException(TODAY, TELEGRAM_NO);
+            willThrow(rejected).given(collectionService).collectWithImmediateRetry(REQUEST);
+
+            // when
+            Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));
+
+            // then
+            assertThat(thrown).isSameAs(rejected);
+            assertStageCounts(1, 1, 0, 0, 0);
+        }
+
+        @Test
+        @DisplayName("반영이 실패하면 반영 중 예외를 던지고 tx1·collection·mark_collected·tx2는 1건씩, read_result는 0건 기록한다")
+        void 반영에_실패하면_tx2까지_기록한다() {
+            // given
+            givenRequestCreated();
+            RepaymentAmountLeftOverException failed =
+                    new RepaymentAmountLeftOverException(LOAN_ACCOUNT_ID, new BigDecimal("1000"));
+            willThrow(failed).given(repaymentReflectionService).reflect(REQUEST);
+
+            // when
+            Throwable thrown = catchThrowable(() -> repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER));
+
+            // then
+            assertThat(thrown).isInstanceOf(RepaymentReflectionPendingException.class);
+            assertStageCounts(1, 1, 1, 1, 0);
+        }
+
+        private void assertStageCounts(long tx1, long collection, long markCollected, long tx2, long readResult) {
+            assertThat(stageCount("tx1")).isEqualTo(tx1);
+            assertThat(stageCount("collection")).isEqualTo(collection);
+            assertThat(stageCount("mark_collected")).isEqualTo(markCollected);
+            assertThat(stageCount("tx2")).isEqualTo(tx2);
+            assertThat(stageCount("read_result")).isEqualTo(readResult);
+        }
+
+        private long stageCount(String stage) {
+            return meterRegistry.get("repayment.stage").tag("stage", stage).timer().count();
         }
     }
 
