@@ -9,6 +9,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.batch.core.repository.JobExecutionAlreadyRunningException;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 
@@ -64,10 +66,17 @@ class DailyClosingSchedulerTest {
             ZonedDateTime beforeMidnight = ZonedDateTime.of(2026, 10, 23, 23, 59, 59, 0, ZoneId.of(scheduled.zone()));
 
             // when
-            ZonedDateTime next = CronExpression.parse(scheduled.cron()).next(beforeMidnight);
+            ZonedDateTime next = CronExpression.parse(cronOf("daily-closing.cron")).next(beforeMidnight);
 
             // then
             assertThat(next).isEqualTo(ZonedDateTime.of(2026, 10, 24, 0, 0, 0, 0, SEOUL));
         }
+    }
+
+    // cron은 설정값이라 운영 기본값이 있는 application.yml에서 읽는다.
+    private static String cronOf(String key) {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        return yaml.getObject().getProperty(key);
     }
 }

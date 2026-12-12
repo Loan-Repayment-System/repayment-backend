@@ -16,6 +16,8 @@ import org.springframework.batch.core.repository.JobExecutionAlreadyRunningExcep
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 
@@ -165,7 +167,14 @@ class AutoDebitRepaymentSchedulerTest {
 
         private ZonedDateTime nextRun(ZonedDateTime from) throws Exception {
             Scheduled scheduled = AutoDebitRepaymentScheduler.class.getMethod("run").getAnnotation(Scheduled.class);
-            return CronExpression.parse(scheduled.cron()).next(from.withZoneSameInstant(ZoneId.of(scheduled.zone())));
+            return CronExpression.parse(cronOf("auto-debit-repayment.cron")).next(from.withZoneSameInstant(ZoneId.of(scheduled.zone())));
         }
+    }
+
+    // cron은 설정값이라 운영 기본값이 있는 application.yml에서 읽는다.
+    private static String cronOf(String key) {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        return yaml.getObject().getProperty(key);
     }
 }
