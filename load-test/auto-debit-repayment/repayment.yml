@@ -19,3 +19,12 @@ services:
     # 수동 실행 API와 Prometheus 수집
     ports:
       - "8080:8080"
+
+  # 서버 CPU·메모리·디스크·네트워크. 컨테이너가 아니라 EC2 자체를 재도록 호스트 네트워크·PID로 띄운다.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command: --path.rootfs=/host
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave

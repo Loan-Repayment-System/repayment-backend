@@ -26,5 +26,28 @@ services:
       timeout: 5s
       retries: 10
 
+  # 서버 CPU·메모리·디스크·네트워크. 컨테이너가 아니라 EC2 자체를 재도록 호스트 네트워크·PID로 띄운다.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command: --path.rootfs=/host
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+
+  # 쿼리 수, 버퍼 풀 적중률
+  mysqld-exporter:
+    image: prom/mysqld-exporter:v0.17.2
+    command:
+      - --mysqld.address=repayment-mysql:3306
+      - --mysqld.username=root
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: root1234
+    ports:
+      - "9104:9104"
+    depends_on:
+      repayment-mysql:
+        condition: service_healthy
+
 volumes:
   repayment-mysql-data:

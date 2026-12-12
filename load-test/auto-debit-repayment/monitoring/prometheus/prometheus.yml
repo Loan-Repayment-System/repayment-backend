@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: repayment
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["repayment:8080"]
+
+  - job_name: mysql
+    static_configs:
+      - targets: ["repayment-db:9104"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["repayment:9100"]
+        labels:
+          server: 상환 서버
+      - targets: ["repayment-db:9100"]
+        labels:
+          server: 상환 DB
+      - targets: ["firmbanking:9100"]
+        labels:
+          server: 이체 서버
