@@ -5,8 +5,8 @@
     <!-- 해결 일시·해결 메모는 해결할 때 채우므로 넣지 않는다. -->
     <insert id="insertJobFailure">
         INSERT INTO auto_debit_repayment_job_failure (batch_job_execution_id, business_date,
-                                                      auto_debit_repayment_failure_point_id)
-        VALUES (#{batchJobExecutionId}, #{businessDate}, #{failurePoint})
+                                                      auto_debit_repayment_failure_reason_id)
+        VALUES (#{batchJobExecutionId}, #{businessDate}, #{failureReason})
     </insert>
 
     <select id="existsById" resultType="boolean">

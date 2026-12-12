@@ -24,7 +24,7 @@
 | delinquency_status | 연체금 상태 | 1 진행중, 2 해소 |
 | repayment_channel | 상환 채널 | 1 고객 상환, 2 자동 상환 |
 | daily_closing_status | 일마감 상태 | 1 진행중, 2 완료, 3 실패 |
-| auto_debit_repayment_failure_point | 자동 이체 상환 실패 지점 | 1 대상 조회, 2 갚을 금액 계산, 3 상환 요청, 4 집금 결과 미확정, 5 알 수 없음 |
+| auto_debit_repayment_failure_reason | 자동 이체 상환 실패 이유 | 1 대상 대출 조회 실패, 2 갚을 금액 계산 중 DB 오류, 3 코드와 DB 불일치, 4 대출 데이터 불일치 초과, 5 집금 요청 저장 실패, 6 펌뱅킹 응답 없음, 7 배치 프로세스 멈춤, 8 알 수 없음 |
 | repayment_target_type | 충당 대상 종류 | 1 회차 연체금, 2 회차 이자, 3 회차 원금, 11 기한이익상실 옮긴 연체금, 12 기한이익상실 하루 연체금, 13 기한이익상실 옮긴 이자, 14 기한이익상실 하루 약정이자, 15 기한이익상실 옮긴 밀린 원금, 16 기한이익상실 나머지 원금, 21 만기 경과 옮긴 연체금, 22 만기 경과 하루 연체금, 23 만기 경과 옮긴 이자, 24 만기 경과 원금잔액 |
 
 ---
@@ -261,7 +261,7 @@
 | 1 | Job 실패ID | auto_debit_repayment_job_failure_id | BIGINT | PK | N | AUTO_INCREMENT | |
 | 2 | 배치 실행ID | batch_job_execution_id | BIGINT | UQ | N | | BATCH_JOB_EXECUTION 참조(FK 없음) |
 | 3 | 기준일 | business_date | DATE | | N | | |
-| 4 | 실패 지점 | auto_debit_repayment_failure_point_id | INT | FK | N | | |
+| 4 | 실패 이유 | auto_debit_repayment_failure_reason_id | INT | FK | N | | |
 | 5 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
 | 6 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
 

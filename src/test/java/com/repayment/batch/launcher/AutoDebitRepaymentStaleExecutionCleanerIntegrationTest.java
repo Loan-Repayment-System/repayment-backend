@@ -40,7 +40,7 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
     private static final String AUTO_DEBIT_REPAYMENT_STEP = "autoDebitRepaymentStep";
     private static final String DAILY_CLOSING_JOB = "dailyClosingJob";
     private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 3);
-    private static final int UNKNOWN = 5;
+    private static final int PROCESS_STOPPED = 7;
 
     @Autowired
     private AutoDebitRepaymentStaleExecutionCleaner cleaner;
@@ -103,8 +103,8 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
         }
 
         @Test
-        @DisplayName("정리하면 그 실행 ID, 기준일 12/3, 실패 지점 알 수 없음으로 Job 실패 기록 1행을 남긴다")
-        void Job_실패를_알_수_없음으로_남긴다() {
+        @DisplayName("정리하면 그 실행 ID, 기준일 12/3, 실패 이유 배치 프로세스 멈춤으로 Job 실패 기록 1행을 남긴다")
+        void Job_실패를_배치_프로세스_멈춤으로_남긴다() {
             // when
             cleaner.cleanUp();
 
@@ -113,7 +113,7 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
             assertThat(rows).singleElement().satisfies(row -> {
                 assertThat(((Number) row.get("batch_job_execution_id")).longValue()).isEqualTo(execution.getId());
                 assertThat(row.get("business_date").toString()).isEqualTo("2026-12-03");
-                assertThat(((Number) row.get("auto_debit_repayment_failure_point_id")).intValue()).isEqualTo(UNKNOWN);
+                assertThat(((Number) row.get("auto_debit_repayment_failure_reason_id")).intValue()).isEqualTo(PROCESS_STOPPED);
             });
         }
     }
@@ -189,6 +189,6 @@ class AutoDebitRepaymentStaleExecutionCleanerIntegrationTest {
 
     private List<Map<String, Object>> findJobFailures() {
         return jdbcTemplate.queryForList("SELECT batch_job_execution_id, business_date, "
-                + "auto_debit_repayment_failure_point_id FROM auto_debit_repayment_job_failure");
+                + "auto_debit_repayment_failure_reason_id FROM auto_debit_repayment_job_failure");
     }
 }

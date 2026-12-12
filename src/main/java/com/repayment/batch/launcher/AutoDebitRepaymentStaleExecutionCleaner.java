@@ -1,7 +1,7 @@
 package com.repayment.batch.launcher;
 
 import com.repayment.domain.repayment.mapper.AutoDebitRepaymentJobFailureMapper;
-import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
+import com.repayment.global.code.AutoDebitRepaymentFailureReason;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.batch.core.BatchStatus;
@@ -47,7 +47,6 @@ public class AutoDebitRepaymentStaleExecutionCleaner {
         }
     }
 
-    // 어느 대출에서 멈췄는지 모르므로 실패 지점은 알 수 없음, 대출은 비운다.
     private void fail(JobExecution execution) {
         LocalDateTime now = LocalDateTime.now(clock);
         for (StepExecution stepExecution : execution.getStepExecutions()) {
@@ -65,7 +64,7 @@ public class AutoDebitRepaymentStaleExecutionCleaner {
 
         LocalDate businessDate = execution.getJobParameters().getLocalDate("businessDate");
         autoDebitRepaymentJobFailureMapper.insertJobFailure(execution.getId(), businessDate,
-                AutoDebitRepaymentFailurePoint.UNKNOWN);
+                AutoDebitRepaymentFailureReason.PROCESS_STOPPED);
         log.warn("실행 중으로 남은 자동 이체 상환 실행을 실패로 바꿈 jobExecutionId={} businessDate={}",
                 execution.getId(), businessDate);
     }

@@ -1,6 +1,6 @@
 package com.repayment.domain.repayment.mapper;
 
-import com.repayment.global.code.AutoDebitRepaymentFailurePoint;
+import com.repayment.global.code.AutoDebitRepaymentFailureReason;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -13,7 +13,7 @@ public interface AutoDebitRepaymentJobFailureMapper {
 
     int insertJobFailure(@Param("batchJobExecutionId") Long batchJobExecutionId,
                          @Param("businessDate") LocalDate businessDate,
-                         @Param("failurePoint") AutoDebitRepaymentFailurePoint failurePoint);
+                         @Param("failureReason") AutoDebitRepaymentFailureReason failureReason);
 
     boolean existsById(Long autoDebitRepaymentJobFailureId);
 
