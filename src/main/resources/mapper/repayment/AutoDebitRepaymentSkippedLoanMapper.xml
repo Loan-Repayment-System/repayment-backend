@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.repayment.domain.repayment.mapper.AutoDebitRepaymentSkippedLoanMapper">
+
+    <insert id="insertSkippedLoan">
+        INSERT INTO auto_debit_repayment_skipped_loan (batch_job_execution_id, business_date, loan_account_id,
+                                                       auto_debit_repayment_skip_reason_id)
+        VALUES (#{batchJobExecutionId}, #{businessDate}, #{loanAccountId}, #{skipReason})
+    </insert>
+</mapper>

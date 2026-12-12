@@ -162,7 +162,7 @@ src/main/resources/mapper/{도메인}/{대상}Mapper.xml
 
   | 테이블 | 바꿔도 되는 컬럼 |
   |---|---|
-  | `loan_status_judgment`, `base_rate_history`, `repayment`, `repayment_allocation` | 없음 |
+  | `loan_status_judgment`, `base_rate_history`, `repayment`, `repayment_allocation`, `auto_debit_repayment_skipped_loan` | 없음 |
   | `installment_delinquency_charge`, `acceleration_daily_charge`, `maturity_overdue_daily_charge` | `paid_*`(누적), `delinquency_status_id` |
   | `loan_acceleration`, `loan_maturity_overdue` | `paid_*`(누적) |
   | `collection_request` | `collection_request_status_id`, `retry_count`, `next_retry_at` |
