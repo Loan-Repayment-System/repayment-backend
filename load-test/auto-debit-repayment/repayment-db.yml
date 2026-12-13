@@ -21,7 +21,8 @@ services:
     ports:
       - "3306:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot1234"]
+      # 첫 기동 때 초기화용 임시 서버는 소켓으로만 받는다. TCP로 확인해 실제 서버가 뜬 뒤에 healthy가 되게 한다.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot1234"]
       interval: 5s
       timeout: 5s
       retries: 10
