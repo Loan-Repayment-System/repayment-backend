@@ -29,13 +29,15 @@ public class AutoDebitRepaymentReaderConfig {
     private static final int QUERY_TIMEOUT_MILLIS = 10_000;
 
     // 약정이 사용 중이고 기준일이 약정 기간 안이며, 가장 최근 판정이 완제가 아닌 대출. 판정이 없는 새 대출은 정상으로 본다.
+    // JOIN_ORDER로 loan_account를 기본 키 순서로 먼저 읽어 100건에서 멈추게 한다.
+    // 없으면 옵티마이저가 약정을 먼저 읽어, 페이지마다 남은 대출 전부에 판정 서브쿼리를 실행한 뒤 정렬한다.
     @Bean
     @StepScope
     public RetryingJdbcPagingItemReader<Long> autoDebitRepaymentTargetReader(
             DataSource dataSource, RetryTemplate transientDatabaseRetryTemplate,
             @Value("#{jobParameters['businessDate']}") LocalDate businessDate) {
         MySqlPagingQueryProvider queryProvider = new MySqlPagingQueryProvider();
-        queryProvider.setSelectClause("SELECT /*+ MAX_EXECUTION_TIME(" + QUERY_TIMEOUT_MILLIS + ") */ la.loan_account_id");
+        queryProvider.setSelectClause("SELECT /*+ MAX_EXECUTION_TIME(" + QUERY_TIMEOUT_MILLIS + ") JOIN_ORDER(la, ada) */ la.loan_account_id");
         queryProvider.setFromClause("FROM loan_account la");
         queryProvider.setWhereClause("WHERE EXISTS (SELECT 1"
                 + " FROM auto_debit_agreement ada"
