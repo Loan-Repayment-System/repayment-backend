@@ -65,6 +65,8 @@ auto-debit-repayment:
   cron: "0 0 9,13,16 * * *"
   # 집금 결과 확인 중이 이 건수만큼 연속이면 Job을 멈춘다.
   pending-collection-limit: 3
+  # 대상을 대출 ID 나머지로 나눠 동시에 처리하는 파티션 수. 스레드도 같은 수만큼 쓴다.
+  partition-count: 1
 
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml

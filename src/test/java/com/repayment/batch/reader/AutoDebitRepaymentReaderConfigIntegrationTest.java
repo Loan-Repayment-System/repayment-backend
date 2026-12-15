@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 자동 이체 상환 Reader가 페이지 조회 실패를 어떻게 다시 시도하는지 검증한다.
+ * 자동 이체 상환 Reader가 파티션에 배정된 대출만 읽는지, 페이지 조회 실패를 어떻게 다시 시도하는지 검증한다.
  * Reader는 @StepScope라 설정 메서드로 직접 만들고, 커넥션 획득에 실패하는 DataSource를 넘긴다.
  * Reader가 테스트와 다른 커넥션으로 읽으므로 @Transactional로 넣은 행을 볼 수 없다. 커밋하고 테스트마다 지운다.
  */
@@ -70,6 +70,40 @@ class AutoDebitRepaymentReaderConfigIntegrationTest {
         jdbcTemplate.update("DELETE FROM loan_contract");
         jdbcTemplate.update("DELETE FROM loan_product");
         jdbcTemplate.update("DELETE FROM member");
+    }
+
+    @Nested
+    @DisplayName("병렬 수 2로 나눈 파티션에서 읽을 때")
+    class 파티션 {
+
+        @Test
+        @DisplayName("대상 1~5를 파티션 번호 1로 읽으면 대출 ID를 2로 나눈 나머지가 1인 1, 3, 5만 읽는다")
+        void 나머지가_파티션_번호인_대출만_읽는다() throws Exception {
+            // given
+            insertTargets(5);
+            RetryingJdbcPagingItemReader<Long> reader = openTargetReader(1, 2);
+
+            // when
+            List<Long> result = readRest(reader);
+
+            // then
+            assertThat(result).containsExactly(1L, 3L, 5L);
+        }
+
+        @Test
+        @DisplayName("대상 1~250을 파티션 번호 0으로 읽으면 두 페이지에 걸쳐 2, 4, …, 250의 125건을 빠짐과 중복 없이 순서대로 읽는다")
+        void 페이지를_넘어가도_빠짐과_중복_없이_읽는다() throws Exception {
+            // given
+            insertTargets(250);
+            RetryingJdbcPagingItemReader<Long> reader = openTargetReader(0, 2);
+
+            // when
+            List<Long> result = readRest(reader);
+
+            // then
+            assertThat(result).containsExactlyElementsOf(
+                    LongStream.rangeClosed(1, 125).map(n -> n * 2).boxed().toList());
+        }
     }
 
     @Nested
@@ -184,9 +218,16 @@ class AutoDebitRepaymentReaderConfigIntegrationTest {
         return retryTemplate;
     }
 
+    // 파티션이 하나면 모든 대상을 읽는다.
     private RetryingJdbcPagingItemReader<Long> openTargetReader() throws Exception {
+        return openTargetReader(0, 1);
+    }
+
+    private RetryingJdbcPagingItemReader<Long> openTargetReader(int partitionIndex, int partitionCount)
+            throws Exception {
         RetryingJdbcPagingItemReader<Long> reader = new AutoDebitRepaymentReaderConfig()
-                .autoDebitRepaymentTargetReader(failingDataSource, retryTemplate(), TODAY);
+                .autoDebitRepaymentTargetReader(failingDataSource, retryTemplate(), TODAY, partitionIndex,
+                        partitionCount);
         return open(reader);
     }
 
