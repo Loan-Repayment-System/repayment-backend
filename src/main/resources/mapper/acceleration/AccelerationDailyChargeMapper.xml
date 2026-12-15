@@ -45,11 +45,13 @@
         WHERE acceleration_daily_charge_id = #{accelerationDailyChargeId}
     </update>
 
-    <!-- 그 대출의 '진행중' 행 중 연체금과 약정이자를 모두 낸 행을 '해소'로 바꾼다. -->
+    <!-- 그 대출의 '진행중' 행 중 연체금과 약정이자를 모두 낸 행을 '해소'로 바꾼다.
+         UPDATE는 읽은 행을 잠그므로 그 대출의 하루 행만 읽는다. 연체 상태 인덱스로 읽으면 다른 대출의 진행중 행까지 잠가
+         병렬로 상환을 반영하는 다른 대출과 교착 상태가 된다. -->
     <update id="updateResolveFullyPaid">
         <bind name="inProgress" value="@com.repayment.global.code.DelinquencyStatus@IN_PROGRESS"/>
         <bind name="resolved" value="@com.repayment.global.code.DelinquencyStatus@RESOLVED"/>
-        UPDATE acceleration_daily_charge adc
+        UPDATE /*+ INDEX(adc uq_acceleration_daily_charge_acceleration_charge_date) */ acceleration_daily_charge adc
         JOIN loan_acceleration a ON a.loan_acceleration_id = adc.loan_acceleration_id
         SET adc.delinquency_status_id = #{resolved}
         WHERE a.loan_account_id = #{loanAccountId}
