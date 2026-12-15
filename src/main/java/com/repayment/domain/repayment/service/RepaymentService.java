@@ -1,17 +1,11 @@
 package com.repayment.domain.repayment.service;
 
-import com.repayment.domain.loan.dto.response.LoanAccountStatusResponse;
-import com.repayment.domain.loan.exception.LoanAccountNotFoundException;
-import com.repayment.domain.loan.exception.LoanStatusJudgmentNotFoundException;
-import com.repayment.domain.loan.mapper.LoanAccountMapper;
-import com.repayment.domain.loan.mapper.LoanStatusJudgmentMapper;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
 import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.domain.repayment.metrics.RepaymentStageMetrics;
 import com.repayment.domain.repayment.metrics.RepaymentStageMetrics.Stage;
-import com.repayment.global.code.LoanJudgmentStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.exception.CollectionRejectedException;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +15,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
@@ -47,9 +40,7 @@ public class RepaymentService {
     private final CollectionRequestService collectionRequestService;
     private final CollectionService collectionService;
     private final RepaymentReflectionService repaymentReflectionService;
-    private final LoanAccountMapper loanAccountMapper;
-    private final LoanStatusJudgmentMapper loanStatusJudgmentMapper;
-    private final RepayableAmountService repayableAmountService;
+    private final RepaymentResultService repaymentResultService;
     private final RetryTemplate transientDatabaseRetryTemplate;
     private final Clock clock;
     private final RepaymentStageMetrics repaymentStageMetrics;
@@ -63,7 +54,7 @@ public class RepaymentService {
         collect(request);
         reflect(request);
         return repaymentStageMetrics.record(Stage.READ_RESULT,
-                () -> readResult(loanAccountId, amount, now, now.toLocalDate()));
+                () -> repaymentResultService.read(loanAccountId, amount, now, now.toLocalDate()));
     }
 
     // 시도마다 새 트랜잭션이고, 실패한 시도는 롤백되어 남는 것이 없다.
@@ -100,23 +91,5 @@ public class RepaymentService {
             }
             throw new RepaymentReflectionPendingException(request.getTransactionNo(), e);
         }
-    }
-
-    private RepaymentResultResponse readResult(Long loanAccountId, BigDecimal paidAmount, LocalDateTime paidAt,
-                                               LocalDate businessDate) {
-        LoanAccountStatusResponse loanAccount = loanAccountMapper.findLoanAccountStatus(loanAccountId)
-                .orElseThrow(() -> new LoanAccountNotFoundException(loanAccountId));
-        // 상태 판정이 방금 판정을 남겼으므로 비어 있으면 데이터 오류다.
-        LoanJudgmentStatus latestJudgment = loanStatusJudgmentMapper.findLatestJudgmentStatus(loanAccountId)
-                .orElseThrow(() -> new LoanStatusJudgmentNotFoundException(loanAccountId, businessDate));
-        BigDecimal remainingRepayableAmount =
-                repayableAmountService.calculate(loanAccountId, latestJudgment).getTotalAmount();
-        return RepaymentResultResponse.builder()
-                .paidAmount(paidAmount)
-                .paidAt(paidAt)
-                .loanPrincipalBalance(loanAccount.getLoanPrincipalBalance())
-                .loanStatus(loanAccount.getLoanStatusId())
-                .remainingRepayableAmount(remainingRepayableAmount)
-                .build();
     }
 }
