@@ -114,6 +114,31 @@ class AutoDebitRepaymentJobRunnerTest {
         }
 
         @Test
+        @DisplayName("관리 Step이 읽음 4, 시도 3이고 파티션 2개가 읽음 2·2, 시도 1·2면 파티션 건수를 더하지 않고 읽음 4, 시도 3을 돌려준다")
+        void 파티션_건수를_두_번_세지_않는다() throws Exception {
+            // given
+            AutoDebitRepaymentJobRunner runner = newRunner();
+            JobExecution completed = execution(BatchStatus.COMPLETED);
+            StepExecution manager = completed.createStepExecution("autoDebitRepaymentStep");
+            manager.setReadCount(4);
+            manager.setWriteCount(3);
+            StepExecution partition0 = completed.createStepExecution("autoDebitRepaymentWorkerStep:partition0");
+            partition0.setReadCount(2);
+            partition0.setWriteCount(1);
+            StepExecution partition1 = completed.createStepExecution("autoDebitRepaymentWorkerStep:partition1");
+            partition1.setReadCount(2);
+            partition1.setWriteCount(2);
+            given(jobLauncher.run(eq(autoDebitRepaymentJob), any())).willReturn(completed);
+
+            // when
+            AutoDebitRepaymentRunResponse result = runner.runManually();
+
+            // then
+            assertThat(result.getReadCount()).isEqualTo(4);
+            assertThat(result.getAttemptedCount()).isEqualTo(3);
+        }
+
+        @Test
         @DisplayName("IllegalStateException으로 Job이 실패하면 그 예외를 원인으로 자동 이체 상환 실패를 던진다")
         void Job이_실패하면_자동_이체_상환_실패를_던진다() throws Exception {
             // given

@@ -1,5 +1,6 @@
 package com.repayment.batch.launcher;
 
+import com.repayment.batch.job.AutoDebitRepaymentJobConfig;
 import com.repayment.domain.repayment.dto.response.AutoDebitRepaymentRunResponse;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyCompletedException;
 import com.repayment.domain.repayment.exception.AutoDebitRepaymentAlreadyRunningException;
@@ -100,10 +101,14 @@ public class AutoDebitRepaymentJobRunner {
             List<Throwable> failures = execution.getAllFailureExceptions();
             throw new AutoDebitRepaymentFailedException(businessDate, failures.isEmpty() ? null : failures.get(0));
         }
+        // 관리 Step이 파티션들의 건수를 합쳐 갖고 있다. 파티션의 StepExecution까지 더하면 두 번 세어진다.
+        List<StepExecution> managerSteps = execution.getStepExecutions().stream()
+                .filter(step -> step.getStepName().equals(AutoDebitRepaymentJobConfig.STEP_NAME))
+                .toList();
         return AutoDebitRepaymentRunResponse.builder()
                 .businessDate(businessDate)
-                .readCount(execution.getStepExecutions().stream().mapToLong(StepExecution::getReadCount).sum())
-                .attemptedCount(execution.getStepExecutions().stream().mapToLong(StepExecution::getWriteCount).sum())
+                .readCount(managerSteps.stream().mapToLong(StepExecution::getReadCount).sum())
+                .attemptedCount(managerSteps.stream().mapToLong(StepExecution::getWriteCount).sum())
                 .build();
     }
 

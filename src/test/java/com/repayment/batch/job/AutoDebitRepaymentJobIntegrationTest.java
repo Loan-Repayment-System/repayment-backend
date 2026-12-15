@@ -624,8 +624,13 @@ class AutoDebitRepaymentJobIntegrationTest {
     }
 
     // StepExecution을 돌려주는 메서드는 @SpringBatchTest가 Step 범위용 팩토리로 잘못 집으므로 건수를 바로 돌려준다.
+    // 관리 Step이 파티션들의 건수를 합쳐 갖고 있다.
     private long processSkipCount(JobExecution execution) {
-        return execution.getStepExecutions().iterator().next().getProcessSkipCount();
+        return execution.getStepExecutions().stream()
+                .filter(step -> step.getStepName().equals(AutoDebitRepaymentJobConfig.STEP_NAME))
+                .findFirst()
+                .orElseThrow()
+                .getProcessSkipCount();
     }
 
     private List<Long> findRequestedLoanAccountIds() {
