@@ -19,7 +19,10 @@ import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.StepExecution;
 import org.springframework.batch.core.step.skip.SkipLimitExceededException;
 import org.springframework.batch.item.Chunk;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.time.LocalDate;
@@ -30,7 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 @DisplayName("자동 이체 상환 Job 실패 기록 Listener")
 class AutoDebitRepaymentJobFailureListenerTest {
 
@@ -177,8 +180,8 @@ class AutoDebitRepaymentJobFailureListenerTest {
         }
 
         @Test
-        @DisplayName("저장이 DB 오류로 실패해도 예외를 던지지 않는다")
-        void 저장에_실패해도_예외를_던지지_않는다() {
+        @DisplayName("저장이 DB 오류로 실패해도 예외를 던지지 않고 에러 로그를 남긴다")
+        void 저장에_실패해도_예외를_던지지_않는다(CapturedOutput output) {
             // given
             given(autoDebitRepaymentJobFailureMapper.insertJobFailure(any(), any(), any()))
                     .willThrow(new DataAccessResourceFailureException("DB 서버 중단"));
@@ -188,6 +191,31 @@ class AutoDebitRepaymentJobFailureListenerTest {
 
             // then
             assertThat(thrown).isNull();
+            assertThat(output.getOut())
+                    .contains("ERROR")
+                    .contains("자동 이체 상환 Job 실패 기록 저장 실패 jobExecutionId=7");
+        }
+
+        // 파티션 여러 개가 함께 실패하면 두 번째 파티션부터 JobExecution마다 1행 제약에 걸린다.
+        @Test
+        @DisplayName("같은 JobExecution의 실패 기록이 이미 있으면 예외를 던지지 않고 Step 이름과 실패 이유를 경고 로그로 남긴다")
+        void 이미_기록이_있으면_경고_로그를_남긴다(CapturedOutput output) {
+            // given
+            CollectionResultPendingException pending = new CollectionResultPendingException("20261201000003");
+            listener.onWriteError(new AutoDebitRepaymentAbortedException(3L, pending), Chunk.of());
+            given(autoDebitRepaymentJobFailureMapper.insertJobFailure(any(), any(), any()))
+                    .willThrow(new DuplicateKeyException("Duplicate entry '7'"));
+
+            // when
+            Throwable thrown = catchThrowable(() -> listener.afterStep(
+                    stepExecution("autoDebitRepaymentStep:partition3", BatchStatus.FAILED)));
+
+            // then
+            assertThat(thrown).isNull();
+            assertThat(output.getOut())
+                    .contains("WARN")
+                    .contains("jobExecutionId=7 stepName=autoDebitRepaymentStep:partition3 failureReason=FIRMBANKING_NOT_RESPONDING")
+                    .doesNotContain("ERROR");
         }
     }
 
@@ -210,9 +238,13 @@ class AutoDebitRepaymentJobFailureListenerTest {
     }
 
     private static StepExecution stepExecution(BatchStatus status) {
+        return stepExecution("autoDebitRepaymentStep", status);
+    }
+
+    private static StepExecution stepExecution(String stepName, BatchStatus status) {
         JobExecution jobExecution = new JobExecution(new JobInstance(1L, "autoDebitRepaymentJob"), JOB_EXECUTION_ID,
                 new JobParametersBuilder().addLocalDate("businessDate", BUSINESS_DATE).toJobParameters());
-        StepExecution stepExecution = new StepExecution("autoDebitRepaymentStep", jobExecution);
+        StepExecution stepExecution = new StepExecution(stepName, jobExecution);
         stepExecution.setStatus(status);
         return stepExecution;
     }

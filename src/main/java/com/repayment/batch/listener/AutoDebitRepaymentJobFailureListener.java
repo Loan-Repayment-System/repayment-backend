@@ -21,6 +21,7 @@ import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.batch.core.step.skip.SkipLimitExceededException;
 import org.springframework.batch.item.Chunk;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -81,7 +82,9 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
     }
 
     // 어느 단계에서도 실패 이유를 정하지 못했으면 알 수 없음으로 남긴다.
-    // 남기지 못해도 Step 결과는 그대로 두고, 담당자가 찾을 수 있게 에러 로그를 남긴다.
+    // 실패 기록은 JobExecution마다 1행이라, 파티션 여러 개가 실패하면 처음 실패한 파티션만 남는다.
+    // 나머지 파티션의 실패 이유는 경고 로그로 남긴다.
+    // 그 밖의 이유로 남기지 못해도 Step 결과는 그대로 두고, 담당자가 찾을 수 있게 에러 로그를 남긴다.
     @Override
     public ExitStatus afterStep(StepExecution stepExecution) {
         if (stepExecution.getStatus() != BatchStatus.FAILED) {
@@ -92,6 +95,9 @@ public class AutoDebitRepaymentJobFailureListener implements StepExecutionListen
         LocalDate businessDate = stepExecution.getJobParameters().getLocalDate("businessDate");
         try {
             autoDebitRepaymentJobFailureMapper.insertJobFailure(jobExecutionId, businessDate, reason);
+        } catch (DuplicateKeyException e) {
+            log.warn("자동 이체 상환 Job 실패 기록이 이미 있어 이 Step의 실패 이유는 로그로만 남김 jobExecutionId={} stepName={} failureReason={}",
+                    jobExecutionId, stepExecution.getStepName(), reason);
         } catch (RuntimeException e) {
             log.error("자동 이체 상환 Job 실패 기록 저장 실패 jobExecutionId={} businessDate={} failureReason={}",
                     jobExecutionId, businessDate, reason, e);
