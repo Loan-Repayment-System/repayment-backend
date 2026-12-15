@@ -24,8 +24,8 @@ import org.springframework.batch.support.transaction.ResourcelessTransactionMana
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.retry.backoff.ExponentialBackOffPolicy;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
  * 자동 이체 상환 Job. 파라미터는 businessDate(기준일)와 requestedAt(실행마다 새 JobInstance가 되도록 넣는 요청 시각)이다.
@@ -56,20 +56,31 @@ public class AutoDebitRepaymentJobConfig {
                 .build();
     }
 
-    // 파티션 하나를 스레드 하나가 끝까지 맡는다. 파티션이 실패하면 다른 파티션이 끝난 뒤 이 Step이 실패한다.
+    // 파티션이 실패하면 다른 파티션이 끝난 뒤 이 Step이 실패한다.
     @Bean
     public Step autoDebitRepaymentStep(JobRepository jobRepository,
                                        Step autoDebitRepaymentWorkerStep,
                                        AutoDebitRepaymentPartitioner autoDebitRepaymentPartitioner,
+                                       ThreadPoolTaskExecutor autoDebitRepaymentTaskExecutor,
                                        @Value("${auto-debit-repayment.partition-count}") int partitionCount) {
-        SimpleAsyncTaskExecutor taskExecutor = new SimpleAsyncTaskExecutor("auto-debit-repayment-partition-");
-        taskExecutor.setConcurrencyLimit(partitionCount);
         return new StepBuilder(STEP_NAME, jobRepository)
                 .partitioner(WORKER_STEP_NAME, autoDebitRepaymentPartitioner)
                 .step(autoDebitRepaymentWorkerStep)
                 .gridSize(partitionCount)
-                .taskExecutor(taskExecutor)
+                .taskExecutor(autoDebitRepaymentTaskExecutor)
                 .build();
+    }
+
+    // 파티션 하나를 스레드 하나가 끝까지 맡도록 스레드 수를 병렬 수로 고정한다.
+    // Bean으로 두어 Actuator가 활성 스레드 수 등 executor 지표를 낸다.
+    @Bean
+    public ThreadPoolTaskExecutor autoDebitRepaymentTaskExecutor(
+            @Value("${auto-debit-repayment.partition-count}") int partitionCount) {
+        ThreadPoolTaskExecutor taskExecutor = new ThreadPoolTaskExecutor();
+        taskExecutor.setCorePoolSize(partitionCount);
+        taskExecutor.setMaxPoolSize(partitionCount);
+        taskExecutor.setThreadNamePrefix("auto-debit-repayment-partition-");
+        return taskExecutor;
     }
 
     // 상환이 집금 앞뒤로 트랜잭션을 나누므로, chunk 트랜잭션에 합쳐지지 않도록 Step 트랜잭션을 쓰지 않는다.
