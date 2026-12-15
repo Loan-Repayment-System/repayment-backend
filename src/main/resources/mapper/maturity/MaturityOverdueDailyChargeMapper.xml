@@ -36,11 +36,14 @@
         WHERE maturity_overdue_daily_charge_id = #{maturityOverdueDailyChargeId}
     </update>
 
-    <!-- 그 대출의 '진행중' 행 중 연체금을 다 낸 행을 '해소'로 바꾼다. -->
+    <!-- 그 대출의 '진행중' 행 중 연체금을 다 낸 행을 '해소'로 바꾼다.
+         UPDATE는 읽은 행을 잠그므로 그 대출의 만기 경과를 먼저 읽고 거기에 달린 하루 행만 읽는다. 연체 상태 인덱스로 읽으면 다른 대출의 진행중 행까지 잠가
+         병렬로 상환을 반영하는 다른 대출과 교착 상태가 된다. -->
     <update id="updateResolveFullyPaid">
         <bind name="inProgress" value="@com.repayment.global.code.DelinquencyStatus@IN_PROGRESS"/>
         <bind name="resolved" value="@com.repayment.global.code.DelinquencyStatus@RESOLVED"/>
-        UPDATE maturity_overdue_daily_charge modc
+        UPDATE /*+ JOIN_ORDER(m, modc) INDEX(modc uq_maturity_overdue_daily_charge_overdue_charge_date) */
+        maturity_overdue_daily_charge modc
         JOIN loan_maturity_overdue m ON m.loan_maturity_overdue_id = modc.loan_maturity_overdue_id
         SET modc.delinquency_status_id = #{resolved}
         WHERE m.loan_account_id = #{loanAccountId}
