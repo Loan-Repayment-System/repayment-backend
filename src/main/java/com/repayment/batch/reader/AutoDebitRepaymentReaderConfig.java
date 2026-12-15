@@ -30,6 +30,7 @@ public class AutoDebitRepaymentReaderConfig {
 
     // 약정이 사용 중이고 기준일이 약정 기간 안이며, 가장 최근 판정이 완제가 아닌 대출. 판정이 없는 새 대출은 정상으로 본다.
     // 그중 대출 ID를 병렬 수로 나눈 나머지가 이 파티션 번호인 대출만 읽는다.
+    // 나머지 조건은 파티션마다 대출 전체를 훑으므로, 서브쿼리보다 먼저 두어 다른 파티션의 대출에 서브쿼리를 실행하지 않게 한다.
     // JOIN_ORDER로 loan_account를 기본 키 순서로 먼저 읽어 100건에서 멈추게 한다.
     // 없으면 옵티마이저가 약정을 먼저 읽어, 페이지마다 남은 대출 전부에 판정 서브쿼리를 실행한 뒤 정렬한다.
     @Bean
@@ -42,7 +43,8 @@ public class AutoDebitRepaymentReaderConfig {
         MySqlPagingQueryProvider queryProvider = new MySqlPagingQueryProvider();
         queryProvider.setSelectClause("SELECT /*+ MAX_EXECUTION_TIME(" + QUERY_TIMEOUT_MILLIS + ") JOIN_ORDER(la, ada) */ la.loan_account_id");
         queryProvider.setFromClause("FROM loan_account la");
-        queryProvider.setWhereClause("WHERE EXISTS (SELECT 1"
+        queryProvider.setWhereClause("WHERE MOD(la.loan_account_id, :partitionCount) = :partitionIndex"
+                + " AND EXISTS (SELECT 1"
                 + " FROM auto_debit_agreement ada"
                 + " WHERE ada.loan_account_id = la.loan_account_id"
                 + " AND ada.auto_debit_agreement_status_id = :active"
@@ -52,8 +54,7 @@ public class AutoDebitRepaymentReaderConfig {
                 + " FROM loan_status_judgment lsj"
                 + " WHERE lsj.loan_account_id = la.loan_account_id"
                 + " ORDER BY lsj.loan_status_judgment_id DESC"
-                + " LIMIT 1), :normal) <> :paidOff"
-                + " AND MOD(la.loan_account_id, :partitionCount) = :partitionIndex");
+                + " LIMIT 1), :normal) <> :paidOff");
         queryProvider.setSortKeys(Map.of("loan_account_id", Order.ASCENDING));
 
         RetryingJdbcPagingItemReader<Long> reader = new RetryingJdbcPagingItemReader<>(transientDatabaseRetryTemplate);
