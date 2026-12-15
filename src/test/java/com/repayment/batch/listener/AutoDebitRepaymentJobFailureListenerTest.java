@@ -196,26 +196,22 @@ class AutoDebitRepaymentJobFailureListenerTest {
                     .contains("자동 이체 상환 Job 실패 기록 저장 실패 jobExecutionId=7");
         }
 
-        // 파티션 여러 개가 함께 실패하면 두 번째 파티션부터 JobExecution마다 1행 제약에 걸린다.
+        // 파티션 여러 개가 같은 이유로 함께 실패하면 두 번째 파티션부터 JobExecution·실패 이유마다 1행 제약에 걸린다.
         @Test
-        @DisplayName("같은 JobExecution의 실패 기록이 이미 있으면 예외를 던지지 않고 Step 이름과 실패 이유를 경고 로그로 남긴다")
-        void 이미_기록이_있으면_경고_로그를_남긴다(CapturedOutput output) {
+        @DisplayName("같은 JobExecution에 같은 실패 이유가 이미 있으면 예외를 던지지 않고 에러 로그도 남기지 않는다")
+        void 같은_이유가_이미_있으면_넘어간다(CapturedOutput output) {
             // given
             CollectionResultPendingException pending = new CollectionResultPendingException("20261201000003");
             listener.onWriteError(new AutoDebitRepaymentAbortedException(3L, pending), Chunk.of());
             given(autoDebitRepaymentJobFailureMapper.insertJobFailure(any(), any(), any()))
-                    .willThrow(new DuplicateKeyException("Duplicate entry '7'"));
+                    .willThrow(new DuplicateKeyException("Duplicate entry '7-6'"));
 
             // when
-            Throwable thrown = catchThrowable(() -> listener.afterStep(
-                    stepExecution("autoDebitRepaymentStep:partition3", BatchStatus.FAILED)));
+            Throwable thrown = catchThrowable(() -> listener.afterStep(stepExecution(BatchStatus.FAILED)));
 
             // then
             assertThat(thrown).isNull();
-            assertThat(output.getOut())
-                    .contains("WARN")
-                    .contains("jobExecutionId=7 stepName=autoDebitRepaymentStep:partition3 failureReason=FIRMBANKING_NOT_RESPONDING")
-                    .doesNotContain("ERROR");
+            assertThat(output.getOut()).doesNotContain("ERROR");
         }
     }
 
@@ -238,13 +234,9 @@ class AutoDebitRepaymentJobFailureListenerTest {
     }
 
     private static StepExecution stepExecution(BatchStatus status) {
-        return stepExecution("autoDebitRepaymentStep", status);
-    }
-
-    private static StepExecution stepExecution(String stepName, BatchStatus status) {
         JobExecution jobExecution = new JobExecution(new JobInstance(1L, "autoDebitRepaymentJob"), JOB_EXECUTION_ID,
                 new JobParametersBuilder().addLocalDate("businessDate", BUSINESS_DATE).toJobParameters());
-        StepExecution stepExecution = new StepExecution(stepName, jobExecution);
+        StepExecution stepExecution = new StepExecution("autoDebitRepaymentStep", jobExecution);
         stepExecution.setStatus(status);
         return stepExecution;
     }

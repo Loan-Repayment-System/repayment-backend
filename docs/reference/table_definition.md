@@ -255,16 +255,18 @@
 
 ### 자동 이체 상환 Job 실패 (auto_debit_repayment_job_failure)
 
-멈춘 배치 실행 1번에 1행이다. 원인과 재시작 위치는 Spring Batch 메타 테이블에서 본다. 해결되면 `resolved_at`·`resolution_note`만 채운다.
+멈춘 배치 실행의 실패 이유마다 1행이다. 파티션 여러 개가 같은 이유로 실패하면 1행만 남는다. 원인과 재시작 위치는 Spring Batch 메타 테이블에서 본다. 해결되면 `resolved_at`·`resolution_note`만 채운다.
 
 | No. | 컬럼 한글명 | 컬럼 영문명 | 데이터 타입 | 제약조건 | NULL | 기본값 | 비고 |
 |---|---|---|---|---|---|---|---|
 | 1 | Job 실패ID | auto_debit_repayment_job_failure_id | BIGINT | PK | N | AUTO_INCREMENT | |
-| 2 | 배치 실행ID | batch_job_execution_id | BIGINT | UQ | N | | BATCH_JOB_EXECUTION 참조(FK 없음) |
+| 2 | 배치 실행ID | batch_job_execution_id | BIGINT | UQ① | N | | BATCH_JOB_EXECUTION 참조(FK 없음) |
 | 3 | 기준일 | business_date | DATE | | N | | |
-| 4 | 실패 이유 | auto_debit_repayment_failure_reason_id | INT | FK | N | | |
+| 4 | 실패 이유 | auto_debit_repayment_failure_reason_id | INT | FK, UQ① | N | | |
 | 5 | 해결 일시 | resolved_at | DATETIME | | Y | | NULL이면 미해결 |
 | 6 | 해결 메모 | resolution_note | VARCHAR(1000) | | Y | | |
+
+> UQ① (batch_job_execution_id, auto_debit_repayment_failure_reason_id)
 
 ### 자동 이체 상환 건너뛴 대출 (auto_debit_repayment_skipped_loan)
 
