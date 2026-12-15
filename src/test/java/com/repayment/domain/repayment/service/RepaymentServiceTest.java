@@ -1,10 +1,6 @@
 package com.repayment.domain.repayment.service;
 
-import com.repayment.domain.loan.dto.response.LoanAccountStatusResponse;
-import com.repayment.domain.loan.mapper.LoanAccountMapper;
-import com.repayment.domain.loan.mapper.LoanStatusJudgmentMapper;
 import com.repayment.domain.repayment.dto.response.CollectionRequestResponse;
-import com.repayment.domain.repayment.dto.response.RepayableAmountResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentPendingResponse;
 import com.repayment.domain.repayment.dto.response.RepaymentResultResponse;
 import com.repayment.domain.repayment.exception.CollectionResultPendingException;
@@ -15,8 +11,6 @@ import com.repayment.domain.repayment.exception.RepaymentInProgressException;
 import com.repayment.domain.repayment.exception.RepaymentReflectionPendingException;
 import com.repayment.domain.repayment.metrics.RepaymentStageMetrics;
 import com.repayment.global.code.CollectionRequestStatus;
-import com.repayment.global.code.LoanJudgmentStatus;
-import com.repayment.global.code.LoanStatus;
 import com.repayment.global.code.RepaymentChannel;
 import com.repayment.global.config.TransientDatabaseRetryConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -41,8 +35,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -90,13 +82,7 @@ class RepaymentServiceTest {
     private RepaymentReflectionService repaymentReflectionService;
 
     @Mock
-    private LoanAccountMapper loanAccountMapper;
-
-    @Mock
-    private LoanStatusJudgmentMapper loanStatusJudgmentMapper;
-
-    @Mock
-    private RepayableAmountService repayableAmountService;
+    private RepaymentResultService repaymentResultService;
 
     private SimpleMeterRegistry meterRegistry;
 
@@ -110,7 +96,7 @@ class RepaymentServiceTest {
         retryTemplate.setBackOffPolicy(new NoBackOffPolicy());
         meterRegistry = new SimpleMeterRegistry();
         repaymentService = new RepaymentService(collectionRequestService, collectionService, repaymentReflectionService,
-                loanAccountMapper, loanStatusJudgmentMapper, repayableAmountService, retryTemplate, clock,
+                repaymentResultService, retryTemplate, clock,
                 new RepaymentStageMetrics(meterRegistry));
     }
 
@@ -127,68 +113,34 @@ class RepaymentServiceTest {
         @DisplayName("집금 요청 저장 → 집금 → 집금 완료 표시 → 상환 반영 → 결과 조회 순서로 부른다")
         void 요청을_저장하고_집금한_뒤_반영한다() {
             // given
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+            givenResult();
 
             // when
             repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
 
             // then
             InOrder inOrder = inOrder(collectionRequestService, collectionService, repaymentReflectionService,
-                    loanAccountMapper, repayableAmountService);
+                    repaymentResultService);
             then(collectionRequestService).should(inOrder)
                     .create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT);
             then(collectionService).should(inOrder).collectWithImmediateRetry(REQUEST);
             then(collectionRequestService).should(inOrder).markCollected(COLLECTION_REQUEST_ID);
             then(repaymentReflectionService).should(inOrder).reflect(REQUEST);
-            then(loanAccountMapper).should(inOrder).findLoanAccountStatus(LOAN_ACCOUNT_ID);
-            then(repayableAmountService).should(inOrder).calculate(LOAN_ACCOUNT_ID, LoanJudgmentStatus.NORMAL);
+            then(repaymentResultService).should(inOrder).read(LOAN_ACCOUNT_ID, AMOUNT, SENT_AT, TODAY);
         }
 
         @Test
         @DisplayName("상환 시각이 14:30:15.789면 집금 요청과 응답의 시각은 초 미만을 버린 14:30:15다")
         void 상환_시각은_초_미만을_버린다() {
             // given
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+            givenResult();
 
             // when
-            RepaymentResultResponse result = repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
+            repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
 
             // then
             then(collectionRequestService).should().create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT);
-            assertThat(result.getPaidAt()).isEqualTo(SENT_AT);
-        }
-
-        @Test
-        @DisplayName("상환 뒤 원금잔액 9,000,000원·정상·갚을 금액 10,000원이면 30,000원, 14:30:15, 9,000,000원, NORMAL, 10,000원을 돌려준다")
-        void 상환_뒤_상태로_결과를_채운다() {
-            // given
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
-
-            // when
-            RepaymentResultResponse result = repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
-
-            // then
-            assertThat(result.getPaidAmount()).isEqualByComparingTo("30000");
-            assertThat(result.getPaidAt()).isEqualTo(SENT_AT);
-            assertThat(result.getLoanPrincipalBalance()).isEqualByComparingTo("9000000");
-            assertThat(result.getLoanStatus()).isEqualTo(LoanStatus.NORMAL);
-            assertThat(result.getRemainingRepayableAmount()).isEqualByComparingTo("10000");
-        }
-
-        @Test
-        @DisplayName("상환 뒤 판정이 2 완제면 완제 판정으로 갚을 금액을 계산해 남은 갚을 금액 0원, 원금잔액 0원, PAID_OFF를 돌려준다")
-        void 상환_뒤_판정으로_남은_금액을_계산한다() {
-            // given
-            givenResult("0", LoanStatus.PAID_OFF, LoanJudgmentStatus.PAID_OFF, "0");
-
-            // when
-            RepaymentResultResponse result = repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
-
-            // then
-            then(repayableAmountService).should().calculate(LOAN_ACCOUNT_ID, LoanJudgmentStatus.PAID_OFF);
-            assertThat(result.getRemainingRepayableAmount()).isEqualByComparingTo("0");
-            assertThat(result.getLoanPrincipalBalance()).isEqualByComparingTo("0");
-            assertThat(result.getLoanStatus()).isEqualTo(LoanStatus.PAID_OFF);
+            then(repaymentResultService).should().read(LOAN_ACCOUNT_ID, AMOUNT, SENT_AT, TODAY);
         }
     }
 
@@ -347,7 +299,7 @@ class RepaymentServiceTest {
             given(collectionRequestService.create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT))
                     .willThrow(new CannotAcquireLockException("NOWAIT"))
                     .willReturn(REQUEST);
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+            givenResult();
 
             // when
             repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
@@ -430,7 +382,7 @@ class RepaymentServiceTest {
         void 성공하면_5구간을_1건씩_기록한다() {
             // given
             givenRequestCreated();
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+            givenResult();
 
             // when
             repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
@@ -446,7 +398,7 @@ class RepaymentServiceTest {
             given(collectionRequestService.create(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER, SENT_AT))
                     .willThrow(new CannotAcquireLockException("NOWAIT"))
                     .willReturn(REQUEST);
-            givenResult("9000000", LoanStatus.NORMAL, LoanJudgmentStatus.NORMAL, "10000");
+            givenResult();
 
             // when
             repaymentService.repay(LOAN_ACCOUNT_ID, AMOUNT, RepaymentChannel.CUSTOMER);
@@ -506,13 +458,9 @@ class RepaymentServiceTest {
                 .willReturn(REQUEST);
     }
 
-    // 상환을 마친 뒤 읽는 원금잔액·대출 상태와, 상환 뒤 판정으로 계산한 갚을 금액
-    private void givenResult(String principalBalance, LoanStatus loanStatus, LoanJudgmentStatus latestJudgment,
-                             String repayableAmount) {
-        given(loanAccountMapper.findLoanAccountStatus(LOAN_ACCOUNT_ID))
-                .willReturn(Optional.of(new LoanAccountStatusResponse(new BigDecimal(principalBalance), loanStatus)));
-        given(loanStatusJudgmentMapper.findLatestJudgmentStatus(LOAN_ACCOUNT_ID)).willReturn(Optional.of(latestJudgment));
-        given(repayableAmountService.calculate(LOAN_ACCOUNT_ID, latestJudgment))
-                .willReturn(new RepayableAmountResponse(new BigDecimal(repayableAmount), List.of()));
+    // 상환을 마친 뒤 읽는 결과
+    private void givenResult() {
+        given(repaymentResultService.read(LOAN_ACCOUNT_ID, AMOUNT, SENT_AT, TODAY))
+                .willReturn(RepaymentResultResponse.builder().paidAmount(AMOUNT).paidAt(SENT_AT).build());
     }
 }

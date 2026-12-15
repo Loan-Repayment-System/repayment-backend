@@ -7,6 +7,7 @@ import com.repayment.global.code.LoanJudgmentStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.batch.item.ItemProcessor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
@@ -21,7 +22,9 @@ public class AutoDebitRepaymentProcessor implements ItemProcessor<Long, AutoDebi
     private final LoanStatusJudgmentMapper loanStatusJudgmentMapper;
     private final RepayableAmountService repayableAmountService;
 
+    // 최근 판정 조회와 계산을 한 트랜잭션으로 묶는다. chunk 안에서 트랜잭션 없이 매퍼를 부르면 커넥션이 chunk 끝까지 묶인다.
     @Override
+    @Transactional(readOnly = true)
     public AutoDebitTargetResponse process(Long loanAccountId) {
         // 판정 행이 없으면 0 정상으로 본다.
         LoanJudgmentStatus latestJudgment = loanStatusJudgmentMapper.findLatestJudgmentStatus(loanAccountId)

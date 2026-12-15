@@ -9,6 +9,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 
@@ -27,11 +29,15 @@ class AutoDebitRepaymentSkippedLoanServiceTest {
     @Mock
     private AutoDebitRepaymentSkippedLoanMapper autoDebitRepaymentSkippedLoanMapper;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     private AutoDebitRepaymentSkippedLoanService service;
 
     @BeforeEach
     void setUp() {
-        service = new AutoDebitRepaymentSkippedLoanService(autoDebitRepaymentSkippedLoanMapper);
+        service = new AutoDebitRepaymentSkippedLoanService(autoDebitRepaymentSkippedLoanMapper,
+                new TransactionTemplate(transactionManager));
     }
 
     @Test
