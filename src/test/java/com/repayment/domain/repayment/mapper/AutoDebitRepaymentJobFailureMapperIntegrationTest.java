@@ -59,18 +59,33 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
         }
 
         @Test
-        @DisplayName("실행 7을 이미 저장했으면 실행 7을 다시 넣을 때 유니크 키에 걸려 DuplicateKeyException이 난다")
-        void 같은_실행을_다시_넣으면_예외가_난다() {
+        @DisplayName("(실행 7, 펌뱅킹 응답 없음)을 이미 저장했으면 같은 값을 다시 넣을 때 유니크 키에 걸려 DuplicateKeyException이 난다")
+        void 같은_실행_같은_이유를_다시_넣으면_예외가_난다() {
             // given
             autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
-                    AutoDebitRepaymentFailureReason.TARGET_READ_FAILED);
+                    AutoDebitRepaymentFailureReason.FIRMBANKING_NOT_RESPONDING);
 
             // when
             Throwable thrown = catchThrowable(() -> autoDebitRepaymentJobFailureMapper.insertJobFailure(
-                    JOB_EXECUTION_ID, BUSINESS_DATE, AutoDebitRepaymentFailureReason.UNKNOWN));
+                    JOB_EXECUTION_ID, BUSINESS_DATE, AutoDebitRepaymentFailureReason.FIRMBANKING_NOT_RESPONDING));
 
             // then
             assertThat(thrown).isInstanceOf(DuplicateKeyException.class);
+        }
+
+        @Test
+        @DisplayName("(실행 7, 펌뱅킹 응답 없음)을 이미 저장했으면 (실행 7, 코드와 DB 불일치)를 넣을 때 실행 7의 행이 2개가 된다")
+        void 같은_실행이라도_이유가_다르면_따로_넣는다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.FIRMBANKING_NOT_RESPONDING);
+
+            // when
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(JOB_EXECUTION_ID, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.CODE_DATA_MISMATCH);
+
+            // then
+            assertThat(countRows(JOB_EXECUTION_ID)).isEqualTo(2);
         }
     }
 
@@ -131,6 +146,28 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
             });
             assertThat(findRow(10L).get("resolved_at")).isNull();
             assertThat(findRow(10L).get("resolution_note")).isNull();
+        }
+
+        @Test
+        @DisplayName("실행 7에 실패 이유 2행이 미해결이면 [7]로 해결 표시할 때 2행 모두 해결 일시·메모가 채워지고 2를 돌려준다")
+        void 한_실행의_모든_실패_이유를_해결_표시한다() {
+            // given
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.FIRMBANKING_NOT_RESPONDING);
+            autoDebitRepaymentJobFailureMapper.insertJobFailure(7L, BUSINESS_DATE,
+                    AutoDebitRepaymentFailureReason.CODE_DATA_MISMATCH);
+
+            // when
+            int updated = autoDebitRepaymentJobFailureMapper.updateResolvedByBatchJobExecutionIds(
+                    List.of(7L), RESOLVED_AT, "재시작 완료 jobExecutionId=9");
+
+            // then
+            assertThat(updated).isEqualTo(2);
+            assertThat(jdbcTemplate.queryForList("SELECT resolved_at, resolution_note "
+                    + "FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = 7")).allSatisfy(row -> {
+                assertThat(row.get("resolved_at")).isEqualTo(RESOLVED_AT);
+                assertThat(row.get("resolution_note")).isEqualTo("재시작 완료 jobExecutionId=9");
+            });
         }
 
         @Test
@@ -201,6 +238,11 @@ class AutoDebitRepaymentJobFailureMapperIntegrationTest {
     private long findJobFailureId(long batchJobExecutionId) {
         return jdbcTemplate.queryForObject("SELECT auto_debit_repayment_job_failure_id "
                 + "FROM auto_debit_repayment_job_failure WHERE batch_job_execution_id = ?", Long.class, batchJobExecutionId);
+    }
+
+    private int countRows(long batchJobExecutionId) {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM auto_debit_repayment_job_failure "
+                + "WHERE batch_job_execution_id = ?", Integer.class, batchJobExecutionId);
     }
 
     private Map<String, Object> findRow(long batchJobExecutionId) {
