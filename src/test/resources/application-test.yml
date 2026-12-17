@@ -1,0 +1,9 @@
+# 운영 값(파티션 32, 커넥션 풀 33)이면 테스트 컨텍스트마다 커넥션을 33개씩 열어 MySQL 컨테이너의 최대 연결 수를 넘길 수 있다.
+# 테스트는 파티션 1과 커넥션 풀 기본값으로 돌리고, 파티셔닝은 테스트마다 값을 지정해 검증한다.
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 10
+
+auto-debit-repayment:
+  partition-count: 1
