@@ -4,6 +4,23 @@
 - 실무에서 생길 만한 문제 상황을 직접 가정하고 해결했습니다.
 - 상환 기능의 신뢰성과 성능 향상이 중심입니다.
 
+## 제공 기능
+
+| 메서드 | 경로 | 하는 일 |
+|---|---|---|
+| GET | `/api/loans/{loanAccountId}` | 대출 상세 조회 |
+| POST | `/api/loans/{loanAccountId}/repayments` | 상환 |
+| POST | `/api/batch/daily-closing` | 일마감 배치 수동 실행 |
+| POST | `/api/batch/auto-debit-repayment` | 자동 이체 상환 배치 수동 실행 |
+| POST | `/api/batch/auto-debit-repayment/executions/{jobExecutionId}/restart` | 실패한 자동 이체 상환 배치 재시작 |
+| POST | `/api/batch/auto-debit-repayment/job-failures/{jobFailureId}/resolve` | 자동 이체 상환 Job 실패를 해결 처리 |
+
+| 스케줄러 | 주기 | 하는 일 |
+|---|---|---|
+| 일마감 배치 | 매일 00:00 | 대출 스케줄·상태를 판정하고 연체금을 쌓습니다 |
+| 자동 이체 상환 배치 | 매일 09:00·13:00·16:00 | 자동 이체에 동의한 대출의 상환금을 출금합니다 |
+| 미확정 집금 재처리 | 1분마다 | 결과를 모르는 집금을 다시 요청해 확정합니다 |
+
 ## 구조
 
 ```mermaid
